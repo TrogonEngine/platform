@@ -108,3 +108,65 @@ func TestApp_RunFrame_FrameGateTimeoutKeepsRedrawPending(t *testing.T) {
 		t.Error("the redraw requested while hidden was dropped when the gate wait timed out")
 	}
 }
+
+// While the gate stays shut a continuous app ticks at the pace of the gate
+// timeout, not as fast as it can, its deltaTime adds up to real time, and
+// Quit from onUpdate ends the loop.
+func TestApp_FrameGateShut_PacesUpdatesUntilQuit(t *testing.T) {
+	mgr := newHiddenWaylandManager()
+	app := &App{
+		manager:       mgr,
+		renderLoop:    &mockRenderLoop{},
+		platWindow:    &mockFrameGaterWindow{ready: false},
+		windowManager: newWindowManager(),
+		animations:    &AnimationController{},
+		config:        Config{ContinuousRender: true},
+		lastFrame:     time.Now(),
+	}
+	app.running.Store(true)
+	app.invalidator = newInvalidator(func() {})
+	updates, sum := 0, 0.0
+	app.onUpdate = func(dt float64) {
+		sum += dt
+		if updates++; updates == 5 {
+			app.Quit()
+		}
+	}
+
+	start := time.Now()
+	for app.running.Load() {
+		runFrameWithin(t, app, 5*time.Second)
+	}
+	elapsed := time.Since(start)
+	if updates != 5 {
+		t.Errorf("onUpdate calls = %d, want the loop to end at the Quit in the 5th", updates)
+	}
+	if least := 5 * frameGateTimeout; elapsed < least {
+		t.Errorf("5 updates took %v, want at least %v", elapsed, least)
+	}
+	// Only the upper bound holds on a loaded machine: there a tick may come
+	// late enough to be clamped.
+	if sum > elapsed.Seconds()+0.001 {
+		t.Errorf("deltaTime adds up to %.3fs over %v", sum, elapsed)
+	}
+}
+
+// The gate timeout stays below the deltaTime clamp, or a hidden app would run
+// slower than real time, and above a 24 Hz frame, or a slow display would get
+// updates it does not draw.
+func TestFrameGateTimeout_Bounds(t *testing.T) {
+	if s := frameGateTimeout.Seconds(); s >= maxDeltaTime || s <= 1.0/24 {
+		t.Errorf("frameGateTimeout = %v, want between 1/24 s and %v s", frameGateTimeout, maxDeltaTime)
+	}
+}
+
+// An open gate costs nothing: no wait and one update per frame.
+func TestApp_FrameGateOpen_DoesNotWait(t *testing.T) {
+	mgr := newHiddenWaylandManager()
+	app := &App{manager: mgr, platWindow: &mockFrameGaterWindow{ready: true}}
+	app.running.Store(true)
+	app.waitForFrameGate()
+	if n := mgr.waits.Load(); n != 0 {
+		t.Errorf("WaitEvents calls = %d with the gate open, want 0", n)
+	}
+}
