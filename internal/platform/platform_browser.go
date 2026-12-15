@@ -257,6 +257,17 @@ func (w *browserWindow) registerEventListeners(p *browserPlatform) {
 		return nil
 	})
 
+	// Keyboard focus. The canvas loses it with the tab, the browser window
+	// or another element of the page.
+	focus := func(focused bool) func(js.Value, []js.Value) any {
+		return func(js.Value, []js.Value) any {
+			p.enqueueEvent(Event{WindowID: w.id, Type: EventFocus, Focused: focused})
+			return nil
+		}
+	}
+	w.addEventListener(w.canvas, "focus", focus(true))
+	w.addEventListener(w.canvas, "blur", focus(false))
+
 	// Pointer events (mouse + touch unified).
 	w.addEventListener(w.canvas, "pointerdown", func(_ js.Value, args []js.Value) any {
 		ev := args[0]
@@ -489,8 +500,9 @@ func (w *browserWindow) Close() {
 	w.platform.WakeUp()
 }
 
-// Show is a no-op on browser -- the canvas is always visible.
-func (w *browserWindow) Show() {}
+// Show takes the keyboard focus, which a canvas does not get by itself. The
+// canvas is always visible.
+func (w *browserWindow) Show() { w.canvas.Call("focus") }
 
 // Hide is a no-op on browser — the canvas is always visible.
 func (w *browserWindow) Hide() {}
@@ -501,11 +513,37 @@ func (w *browserWindow) SetPosition(_, _ int) {}
 // SyncFrame is a no-op — browser compositing is handled by requestAnimationFrame.
 func (w *browserWindow) SyncFrame() {}
 
-// SetCursorMode is a no-op on browser (pointer lock requires Pointer Lock API).
-func (w *browserWindow) SetCursorMode(_ int) {}
+// SetCursorMode locks the pointer to the canvas with the Pointer Lock API,
+// or releases it. Confined mode has no browser API and leaves it free.
+//
+// The browser grants a lock later, and only if the page had a user gesture;
+// CursorMode tells whether it did. It also ends a lock by itself when the
+// player presses Escape or the tab loses focus.
+func (w *browserWindow) SetCursorMode(mode int) {
+	if gpucontext.CursorMode(mode) == gpucontext.CursorModeLocked {
+		// The refusal is a rejected promise, or undefined in browsers that
+		// only fire pointerlockerror.
+		if p := w.canvas.Call("requestPointerLock"); p.Type() == js.TypeObject {
+			p.Call("catch", js.Global().Get("Function").New())
+		}
+		return
+	}
+	if w.pointerLocked() {
+		js.Global().Get("document").Call("exitPointerLock")
+	}
+}
 
-// CursorMode returns 0 (normal mode).
-func (w *browserWindow) CursorMode() int { return 0 }
+// CursorMode returns the locked mode while the browser holds the lock.
+func (w *browserWindow) CursorMode() int {
+	if w.pointerLocked() {
+		return int(gpucontext.CursorModeLocked)
+	}
+	return int(gpucontext.CursorModeNormal)
+}
+
+func (w *browserWindow) pointerLocked() bool {
+	return js.Global().Get("document").Get("pointerLockElement").Equal(w.canvas)
+}
 
 // SetModalFrameCallback is a no-op — browser has no modal resize loops.
 func (w *browserWindow) SetModalFrameCallback(_ func()) {}

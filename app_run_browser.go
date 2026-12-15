@@ -23,14 +23,17 @@ type browserFrameLoop struct {
 	rafID      int
 	rafPending atomic.Bool
 	stopped    atomic.Bool
-	done       chan struct{}
-	doneOnce   sync.Once
+	// frames hands an animation frame to the goroutine inside Run.
+	frames   chan struct{}
+	done     chan struct{}
+	doneOnce sync.Once
 }
 
 func newBrowserFrameLoop(app *App) *browserFrameLoop {
 	loop := &browserFrameLoop{
 		app:        app,
 		jsDocument: js.Global().Get("document"),
+		frames:     make(chan struct{}, 1),
 		done:       make(chan struct{}),
 	}
 	loop.rafCallback = js.FuncOf(loop.onAnimationFrame)
@@ -40,6 +43,12 @@ func newBrowserFrameLoop(app *App) *browserFrameLoop {
 
 // runMainLoop yields frame execution to the browser compositor. Run remains
 // blocked until Quit or window close, while JavaScript resumes Go for each RAF.
+//
+// Frames run on this goroutine and not in the RAF callback: the event loop
+// stands still until a callback returns, so a frame that waits for a promise,
+// a timer or a fetch there would deadlock. A frame that does not wait still
+// finishes inside its RAF task, before the browser composites, because a
+// callback returns to JavaScript only once every goroutine is idle.
 func (a *App) runMainLoop() {
 	loop := newBrowserFrameLoop(a)
 	if setter, ok := a.manager.(platform.WakeUpHookSetter); ok {
@@ -48,7 +57,14 @@ func (a *App) runMainLoop() {
 
 	loop.jsDocument.Call("addEventListener", "visibilitychange", loop.visibilityCallback)
 	loop.schedule()
-	<-loop.done
+	for running := true; running; {
+		select {
+		case <-loop.frames:
+			loop.runFrame()
+		case <-loop.done:
+			running = false
+		}
+	}
 
 	loop.stop()
 	loop.jsDocument.Call("removeEventListener", "visibilitychange", loop.visibilityCallback)
@@ -88,17 +104,24 @@ func (l *browserFrameLoop) onAnimationFrame(_ js.Value, _ []js.Value) any {
 	if l.documentHidden() {
 		return nil
 	}
+	select {
+	case l.frames <- struct{}{}:
+	default: // the previous frame is still waiting for something
+	}
+	return nil
+}
 
-	l.app.runFrame()
+func (l *browserFrameLoop) runFrame() {
+	if !l.shouldExit() {
+		l.app.runFrame()
+	}
 	if l.shouldExit() {
 		l.finish()
-		return nil
+		return
 	}
-
 	if l.app.config.ContinuousRender || l.app.animations.IsAnimating() {
 		l.schedule()
 	}
-	return nil
 }
 
 func (l *browserFrameLoop) onVisibilityChange(_ js.Value, _ []js.Value) any {
