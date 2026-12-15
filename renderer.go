@@ -10,6 +10,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/gogpu/gogpu/gpu/backend/native"
@@ -94,6 +95,14 @@ type RenderTarget struct {
 	// configure. Render-thread-owned; maxSurfaceRecoverAttempts escalates to
 	// device loss (P2-API-009).
 	lostFails int
+
+	// Acquire timeouts (wgpu.ErrTimeout). acquireTimedOut skips the rest of the
+	// frame whose acquire timed out; acquireTimeouts counts the skipped frames
+	// since acquireTimeoutLogged, when the last warning about them was logged.
+	// Render-thread-owned.
+	acquireTimedOut      bool
+	acquireTimeouts      int
+	acquireTimeoutLogged time.Time
 
 	// Current frame state (reused, zero alloc per frame)
 	currentSurfaceTexture *wgpu.SurfaceTexture
@@ -645,9 +654,16 @@ func (r *Renderer) ResizeSurface(ws *RenderTarget, width, height int) {
 	ws.resize(width, height, r.device, r.adapter)
 }
 
-// configureRenderTargetFn configures a surface on resize; replaced in tests,
-// which have no device to configure with.
+// configureRenderTargetFn configures a surface on resize or after a failed acquire
+// or present; replaced in tests, which have no device to configure with.
 var configureRenderTargetFn = (*RenderTarget).configure
+
+// acquireSurfaceTextureFn and presentSurfaceTextureFn acquire and present a
+// surface's texture; replaced in tests, which have no swapchain.
+var (
+	acquireSurfaceTextureFn = (*wgpu.Surface).GetCurrentTexture
+	presentSurfaceTextureFn = (*wgpu.Surface).PresentWithDamage
+)
 
 // resize handles window resize for this surface.
 func (ws *RenderTarget) resize(width, height int, device *wgpu.Device, adapter *wgpu.Adapter) {
@@ -723,12 +739,14 @@ func (ws *RenderTarget) CanRender() bool {
 // Recovery follows the wgpu framework.rs pattern:
 //   - ErrSurfaceOutdated → reconfigure (swapchain stale after resize/DPI change)
 //   - ErrSurfaceLost → mark SurfaceLost (caller must recreate)
+//   - ErrTimeout → skip the frame (the surface is fine, the compositor is late)
 func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu.Device, adapter *wgpu.Adapter) bool {
 	// The app frame loop normally recycles these in prepareLazyAcquire, but the
 	// exported Renderer.BeginFrame/EndFrame pair reaches beginFrame directly.
 	// Start every acquired frame with an empty uniform arena so manual callers
 	// reuse the previous frame's chunks instead of accumulating one per frame.
 	ws.recycleTexQuadUniformChunks()
+	ws.acquireTimedOut = false
 
 	if !ws.CanRender() {
 		return false
@@ -755,7 +773,7 @@ func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu
 	// Lock display to prevent races with main thread's DispatchDefaultQueue
 	// (ADR-041 Phase 2).
 	lockDisplay(platWin)
-	surfaceTexture, _, err := ws.surface.GetCurrentTexture()
+	surfaceTexture, _, err := acquireSurfaceTextureFn(ws.surface)
 	unlockDisplay(platWin)
 	if err != nil {
 		ws.recoverFromAcquireError(err, device, adapter)
@@ -787,15 +805,18 @@ func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu
 // recoverFromAcquireError handles surface texture acquisition failures.
 // Outdated surfaces are reconfigured (common after resize/DPI change).
 // Lost surfaces transition to SurfaceLost for caller-level recreation.
+// After a timeout the frame is skipped and the surface left alone.
 func (ws *RenderTarget) recoverFromAcquireError(err error, device *wgpu.Device, adapter *wgpu.Adapter) {
 	switch {
 	case errors.Is(err, wgpu.ErrSurfaceOutdated):
 		slog.Debug("gogpu: surface outdated, reconfiguring", "width", ws.width, "height", ws.height)
 		if ws.width > 0 && ws.height > 0 {
-			if cfgErr := ws.configure(device, adapter); cfgErr != nil {
+			if cfgErr := configureRenderTargetFn(ws, device, adapter); cfgErr != nil {
 				ws.reconfigureFailed(cfgErr)
 			}
 		}
+	case errors.Is(err, wgpu.ErrTimeout):
+		ws.noteAcquireTimeout()
 	case errors.Is(err, wgpu.ErrSurfaceLost):
 		slog.Error("gogpu: surface lost", "err", err)
 		ws.state = SurfaceLost
@@ -803,9 +824,35 @@ func (ws *RenderTarget) recoverFromAcquireError(err error, device *wgpu.Device, 
 	default:
 		slog.Error("gogpu: surface texture acquire failed", "err", err)
 		if ws.width > 0 && ws.height > 0 {
-			_ = ws.configure(device, adapter)
+			_ = configureRenderTargetFn(ws, device, adapter)
 		}
 	}
+}
+
+// errFrameSkipped answers a draw that has to report that its frame's acquire
+// timed out.
+var errFrameSkipped = fmt.Errorf("gogpu: surface frame skipped: %w", wgpu.ErrTimeout)
+
+// acquireTimeoutLogInterval is the least time between two warnings about
+// acquire timeouts on one surface.
+const acquireTimeoutLogInterval = 30 * time.Second
+
+// noteAcquireTimeout skips the current frame: no image of the swapchain came
+// free in time, usually because the compositor holds them all. The next frame
+// acquires again. That does not spin even if it always times out, as every
+// attempt waits out the timeout in the backend (a second). A surface that keeps
+// timing out warns once per acquireTimeoutLogInterval, not once per frame.
+func (ws *RenderTarget) noteAcquireTimeout() {
+	ws.acquireTimedOut = true
+	ws.acquireTimeouts++
+	now := time.Now()
+	if now.Sub(ws.acquireTimeoutLogged) < acquireTimeoutLogInterval {
+		return
+	}
+	slog.Warn("gogpu: no surface image came free in time, skipping the frame",
+		"skipped", ws.acquireTimeouts, "width", ws.width, "height", ws.height)
+	ws.acquireTimeouts = 0
+	ws.acquireTimeoutLogged = now
 }
 
 // reconfigureFailed handles a reconfigure after an outdated surface that
@@ -1012,7 +1059,7 @@ func (ws *RenderTarget) present() (reconfigured, presented bool) {
 	}
 	finalDamage := compositor.UnionAllSources(ws.damageSources)
 	lockDisplay(ws.platWindow)
-	err := ws.surface.PresentWithDamage(ws.currentSurfaceTexture, finalDamage)
+	err := presentSurfaceTextureFn(ws.surface, ws.currentSurfaceTexture, finalDamage)
 	unlockDisplay(ws.platWindow)
 	for _, ds := range ws.damageSources {
 		ds.Reset()
@@ -1025,7 +1072,7 @@ func (ws *RenderTarget) present() (reconfigured, presented bool) {
 	if errors.Is(err, wgpu.ErrSurfaceOutdated) {
 		slog.Debug("gogpu: surface outdated on present, reconfiguring", "width", ws.width, "height", ws.height)
 		if ws.width > 0 && ws.height > 0 {
-			if cfgErr := ws.configure(ws.renderer.device, ws.renderer.adapter); cfgErr != nil {
+			if cfgErr := configureRenderTargetFn(ws, ws.renderer.device, ws.renderer.adapter); cfgErr != nil {
 				ws.reconfigureFailed(cfgErr)
 				return false, false
 			}
@@ -1067,6 +1114,7 @@ func (ws *RenderTarget) prepareLazyAcquire() {
 	ws.hasGPUWork = false
 	ws.pixelPresented = false
 	ws.acquireFailed = false
+	ws.acquireTimedOut = false
 	// Release blit bind group from previous frame (GPU completed by VSync).
 	if ws.pendingBlitBindGroup != nil {
 		ws.pendingBlitBindGroup.Release()
@@ -1083,6 +1131,11 @@ func (ws *RenderTarget) prepareLazyAcquire() {
 func (ws *RenderTarget) ensureFrameStarted() bool {
 	if ws.frameStarted {
 		return ws.currentView != nil
+	}
+	if ws.acquireTimedOut {
+		// Each further draw call would wait out the timeout again, and one that
+		// got an image would present a frame without the draws before it.
+		return false
 	}
 	if ws.beginFrame(ws.platWindow, ws.renderer.device, ws.renderer.adapter) {
 		ws.frameStarted = true
@@ -1113,6 +1166,7 @@ func (ws *RenderTarget) resetLazyState() {
 	ws.hasGPUWork = false
 	ws.pixelPresented = false
 	ws.acquireFailed = false
+	ws.acquireTimedOut = false
 }
 
 // tryOverlayOnlyFrame attempts to start an overlay-only frame when the
@@ -1133,6 +1187,9 @@ func (ws *RenderTarget) ensureFrameEncoder() (*wgpu.CommandEncoder, error) {
 	if !ws.ensureFrameStarted() {
 		if ws.state == SurfaceLost {
 			return nil, fmt.Errorf("gogpu: surface frame not available: %w", ErrSurfaceLost)
+		}
+		if ws.acquireTimedOut {
+			return nil, errFrameSkipped
 		}
 		return nil, fmt.Errorf("gogpu: surface frame not available")
 	}
@@ -1997,6 +2054,9 @@ func (r *Renderer) drawTexturedQuad(ws *RenderTarget, tex *Texture, opts DrawTex
 	if !ws.ensureFrameStarted() {
 		if ws.state == SurfaceLost {
 			return fmt.Errorf("gogpu: surface frame not available: %w", ErrSurfaceLost)
+		}
+		if ws.acquireTimedOut {
+			return nil // like clear: the whole frame is skipped and drawn again
 		}
 		return fmt.Errorf("gogpu: surface frame not available")
 	}

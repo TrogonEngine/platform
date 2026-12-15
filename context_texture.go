@@ -104,6 +104,9 @@ func (c *Context) DrawTextureScaled(tex *Texture, x, y, w, h float32) error {
 //   - The texture has been destroyed
 //   - Width or height is negative
 //   - The rendering pipeline is not available
+//
+// It returns nil without drawing if the surface had no image in time: the whole
+// frame is skipped, and the app draws another one.
 func (c *Context) DrawTextureEx(tex *Texture, opts DrawTextureOptions) error {
 	if err := validateTexture(tex); err != nil {
 		return err

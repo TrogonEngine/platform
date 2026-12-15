@@ -1398,8 +1398,8 @@ func (a *App) renderFrameGPU(frames []windowFrame) {
 		// window (~27% of a core on X11, with no visible frames at all).
 		//
 		// Or a draw call did ask for the swapchain and could not have it
-		// (surface outdated, not yet configured). Demand-driven mode already
-		// consumed the invalidation, so that one does need another frame.
+		// (surface outdated, timed out, not yet configured). Demand-driven mode
+		// already consumed the invalidation, so that one does need another frame.
 		//
 		// ADR-067: overlay-only frame. If the composition texture still holds
 		// content from the previous frame (composView != nil) and an overlay
@@ -1424,8 +1424,12 @@ func (a *App) renderFrameGPU(frames []windowFrame) {
 		if ws.frameStarted && a.renderer.endFrameForSurface(ws) {
 			ws.prepareLazyAcquire()
 			frame.onDraw(newContextForSurface(a.renderer, ws, ws.platWindow.ScaleFactor()))
-			if ws.frameStarted && a.renderer.endFrameForSurface(ws) {
-				a.RequestRedraw()
+			if ws.frameStarted {
+				if a.renderer.endFrameForSurface(ws) {
+					a.RequestRedraw()
+				}
+			} else if ws.acquireFailed {
+				a.RequestRedraw() // the re-render got no image, so the frame is still owed
 			}
 		}
 
