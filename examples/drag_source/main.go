@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gogpu/gogpu"
-	"github.com/gogpu/gogpu/gmath"
-	"github.com/gogpu/gogpu/input"
+	gogpu "github.com/trogonengine/platform"
+	"github.com/trogonengine/platform/gmath"
+	"github.com/trogonengine/platform/input"
 )
 
 const (

@@ -22,9 +22,9 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/gogpu/gogpu"
-	"github.com/gogpu/gogpu/gmath"
 	"github.com/gogpu/gpucontext"
+	gogpu "github.com/trogonengine/platform"
+	"github.com/trogonengine/platform/gmath"
 )
 
 func main() {
@@ -83,7 +83,7 @@ func main() {
 
 		// Example: Using the provider with gg via ggcanvas (gg v0.23.0+)
 		//
-		//     import "github.com/gogpu/gg/integration/ggcanvas"
+		//     import "github.com/trogonengine/gg/integration/ggcanvas"
 		//
 		//     canvas, _ := ggcanvas.New(provider, 800, 600)
 		//     cc := canvas.Context()
@@ -92,7 +92,7 @@ func main() {
 		//     cc.Fill()
 		//     canvas.RenderTo(dc.AsTextureDrawer())
 		//
-		// See github.com/gogpu/gg/examples/gogpu_integration for a complete working example.
+		// See github.com/trogonengine/gg/examples/gogpu_integration for a complete working example.
 
 		// Draw something to show the window works
 		if err := dc.DrawTriangleColor(gmath.CornflowerBlue); err != nil {

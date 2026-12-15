@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
 )
 
 // --- loss handoff (P2-API-009) ---

@@ -4,7 +4,7 @@ import (
 	"math"
 
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
 )
 
 // initResources initializes all resources consumed by the GPU shader.

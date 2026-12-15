@@ -10,12 +10,12 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/gogpu/gg"
-	_ "github.com/gogpu/gg/gpu"
-	"github.com/gogpu/gg/integration/ggcanvas"
-	"github.com/gogpu/gg/text"
-	"github.com/gogpu/gogpu"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/gg"
+	_ "github.com/trogonengine/gg/gpu"
+	"github.com/trogonengine/gg/integration/ggcanvas"
+	"github.com/trogonengine/gg/text"
+	gogpu "github.com/trogonengine/platform"
 )
 
 func main() {

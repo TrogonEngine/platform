@@ -207,7 +207,7 @@ real GPU → GPU accelerator. See ADR-020.
 ### gg
 
 ```go
-import _ "github.com/gogpu/gg/gpu" // opt-in GPU acceleration
+import _ "github.com/trogonengine/gg/gpu" // opt-in GPU acceleration
 
 // CPU rasterization always works (no imports needed)
 dc := gg.NewContext(800, 600)

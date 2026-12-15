@@ -9,11 +9,11 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/go-webgpu/goffi/ffi"
-	"github.com/go-webgpu/goffi/types"
-	platformdarwin "github.com/gogpu/gogpu/internal/platform/darwin"
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/goffi/ffi"
+	"github.com/trogonengine/goffi/types"
+	platformdarwin "github.com/trogonengine/platform/internal/platform/darwin"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
 )
 
 var macPlatformMainThreadTasks chan func()

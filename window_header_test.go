@@ -3,7 +3,7 @@ package gogpu
 import (
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // --- helpers -----------------------------------------------------------------

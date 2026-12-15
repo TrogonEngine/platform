@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gogpu/gogpu"
+	gogpu "github.com/trogonengine/platform"
 )
 
 func runAppOnce(t *testing.T, cfg gogpu.Config, setup func(app *gogpu.App), expectPanic bool) {

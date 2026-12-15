@@ -17,15 +17,15 @@ Planned: Android (ANativeWindow) and iOS (CAMetalLayer) platform support.
 
 | Package | Import | Purpose |
 |---------|--------|---------|
-| **gogpu** | `github.com/gogpu/gogpu` | App framework, windowing, input, lifecycle |
-| **wgpu** | `github.com/gogpu/wgpu` | WebGPU implementation (Vulkan/Metal/DX12/GLES/Software) |
-| **naga** | `github.com/gogpu/naga` | Shader compiler (WGSL → SPIR-V/MSL/GLSL/HLSL/DXIL) |
-| **gg** | `github.com/gogpu/gg` | 2D graphics, text, paths, images |
-| **ui** | `github.com/gogpu/ui` | GUI toolkit (22+ widgets, Material 3 / Fluent / Cupertino) |
+| **gogpu** | `github.com/trogonengine/platform` | App framework, windowing, input, lifecycle |
+| **wgpu** | `github.com/trogonengine/gpu` | WebGPU implementation (Vulkan/Metal/DX12/GLES/Software) |
+| **naga** | `github.com/trogonengine/shader` | Shader compiler (WGSL → SPIR-V/MSL/GLSL/HLSL/DXIL) |
+| **gg** | `github.com/trogonengine/gg` | 2D graphics, text, paths, images |
+| **ui** | `github.com/trogonengine/ui` | GUI toolkit (22+ widgets, Material 3 / Fluent / Cupertino) |
 | **gpucontext** | `github.com/gogpu/gpucontext` | Shared interfaces (DeviceProvider, EventSource) |
 | **gputypes** | `github.com/gogpu/gputypes` | WebGPU type definitions |
 | **systray** | `github.com/gogpu/systray` | System tray (Win32/macOS/Linux) |
-| **audio** | `github.com/gogpu/audio` | Audio engine (WASAPI/CoreAudio/PulseAudio) |
+| **audio** | `github.com/trogonengine/audio` | Audio engine (WASAPI/CoreAudio/PulseAudio) |
 | **g3d** | `github.com/gogpu/g3d` | 3D rendering, scene graph, PBR |
 | **compose** | `github.com/gogpu/compose` | Multi-process composition (Unix socket IPC, LZ4) |
 | **editor** | `github.com/gogpu/editor` | Text/Code editor widget (GPU-accelerated, early dev) |
@@ -49,8 +49,8 @@ Planned: Android (ANativeWindow) and iOS (CAMetalLayer) platform support.
 package main
 
 import (
-    "github.com/gogpu/gogpu"
-    "github.com/gogpu/gogpu/gmath"
+    "github.com/trogonengine/platform"
+    "github.com/trogonengine/platform/gmath"
 )
 
 func main() {
@@ -70,9 +70,9 @@ func main() {
 
 ```go
 import (
-    "github.com/gogpu/gg"
-    "github.com/gogpu/gg/integration/ggcanvas"
-    _ "github.com/gogpu/gg/gpu" // GPU acceleration
+    "github.com/trogonengine/gg"
+    "github.com/trogonengine/gg/integration/ggcanvas"
+    _ "github.com/trogonengine/gg/gpu" // GPU acceleration
 )
 
 canvas, _ := ggcanvas.New(app.GPUContextProvider(), 800, 600)
@@ -91,10 +91,10 @@ app.OnDraw(func(dc *gogpu.Context) {
 
 ```go
 import (
-    "github.com/gogpu/gogpu"
-    "github.com/gogpu/ui/app"
-    "github.com/gogpu/ui/desktop"
-    "github.com/gogpu/ui/widget"
+    "github.com/trogonengine/platform"
+    "github.com/trogonengine/ui/app"
+    "github.com/trogonengine/ui/desktop"
+    "github.com/trogonengine/ui/widget"
 )
 
 gogpuApp := gogpu.NewApp(gogpu.DefaultConfig().WithTitle("My App"))
@@ -193,7 +193,7 @@ For tutorials and articles: search the web for "gogpu tutorial", "gogpu example"
 
 **Common mistakes to avoid:**
 - Don't import `wgpu` directly if you just need 2D graphics — use `gg` which wraps it
-- Don't forget `_ "github.com/gogpu/gg/gpu"` blank import for GPU acceleration in gg
+- Don't forget `_ "github.com/trogonengine/gg/gpu"` blank import for GPU acceleration in gg
 - Don't mix physical pixels and logical DIP — `App.Size()` is logical, `App.PhysicalSize()` is physical
 - Don't use `interface{}` for GPU handles — use `gpucontext.Device` struct tokens with `wgpu.DeviceFromHandle()`
 

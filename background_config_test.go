@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // The activation policy is macOS-only: the platform manager takes it before

@@ -4,8 +4,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gogpu/wgpu"
-	"github.com/gogpu/wgpu/wgputest"
+	wgpu "github.com/trogonengine/gpu"
+	"github.com/trogonengine/gpu/wgputest"
 )
 
 // newTestDevice returns a *wgpu.Device backed by the noop backend. The

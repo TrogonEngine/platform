@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/gogpu/gogpu/gpu/types"
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
+	"github.com/trogonengine/platform/gpu/types"
 )
 
 var errTestRenderer = errors.New("renderer test error")

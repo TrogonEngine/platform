@@ -15,10 +15,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
-	"github.com/gogpu/gogpu/internal/platform/wayland"
-	"github.com/gogpu/gogpu/internal/platform/x11"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
+	"github.com/trogonengine/platform/internal/platform/wayland"
+	"github.com/trogonengine/platform/internal/platform/x11"
 )
 
 // xkbKeyHandler abstracts the keyboard layout handling provided by libxkbcommon.

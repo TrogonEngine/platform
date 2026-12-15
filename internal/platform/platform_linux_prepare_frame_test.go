@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
 )
 
 // newWaylandPrepareFrameFixture builds a minimal primary-window setup that

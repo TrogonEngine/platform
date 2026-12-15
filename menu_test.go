@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // mockMenuManager implements platform.PlatMenuManager

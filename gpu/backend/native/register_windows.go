@@ -3,8 +3,8 @@
 package native
 
 import (
-	"github.com/gogpu/gogpu/gpu/types"
 	"github.com/gogpu/gputypes"
+	"github.com/trogonengine/platform/gpu/types"
 )
 
 // BackendInfo returns the backend display name and mask for the given graphics API.

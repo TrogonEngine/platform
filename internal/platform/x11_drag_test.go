@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform/x11"
+	"github.com/trogonengine/platform/internal/platform/x11"
 )
 
 // TestTranslateX11Event_Drag pins how translateX11Event carries an XDND drag

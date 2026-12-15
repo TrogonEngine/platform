@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gogpu/gogpu"
+	gogpu "github.com/trogonengine/platform"
 )
 
 var updateGolden = flag.Bool("update-golden", false, "write golden PNG files instead of comparing")

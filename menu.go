@@ -1,6 +1,6 @@
 package gogpu
 
-import "github.com/gogpu/gogpu/internal/platform"
+import "github.com/trogonengine/platform/internal/platform"
 
 // MenuRole maps to standard menu items.
 type MenuRole int

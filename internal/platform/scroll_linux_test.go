@@ -8,8 +8,8 @@ import (
 
 	"github.com/gogpu/gpucontext"
 
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
-	"github.com/gogpu/gogpu/internal/platform/wayland"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
+	"github.com/trogonengine/platform/internal/platform/wayland"
 )
 
 // newWaylandScrollTestWindow is a Wayland window under the pointer.

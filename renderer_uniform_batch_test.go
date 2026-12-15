@@ -3,7 +3,7 @@ package gogpu
 import (
 	"testing"
 
-	"github.com/gogpu/gogpu/gmath"
+	"github.com/trogonengine/platform/gmath"
 )
 
 // Quad uniforms are uploaded with one WriteBuffer per run of slots. 150 quads

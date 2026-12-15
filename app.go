@@ -8,11 +8,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gogpu/gogpu/gpu/types"
-	"github.com/gogpu/gogpu/input"
-	"github.com/gogpu/gogpu/internal/platform"
-	"github.com/gogpu/gogpu/internal/thread"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/gpu/types"
+	"github.com/trogonengine/platform/input"
+	"github.com/trogonengine/platform/internal/platform"
+	"github.com/trogonengine/platform/internal/thread"
 )
 
 type appRenderLoop interface {

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform/wayland"
+	"github.com/trogonengine/platform/internal/platform/wayland"
 )
 
 // TestWaylandASecondWindowFailsToOpen checks that a window asked for while

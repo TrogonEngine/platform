@@ -5,7 +5,7 @@ package platform
 import (
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform/wayland"
+	"github.com/trogonengine/platform/internal/platform/wayland"
 )
 
 // TestLayerShellOptionsMapping checks the translation from the platform-level

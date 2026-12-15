@@ -8,7 +8,7 @@ import (
 	"syscall/js"
 	"time"
 
-	"github.com/gogpu/gogpu/internal/platform"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // browserFrameLoop owns the JavaScript callbacks used while App.Run is

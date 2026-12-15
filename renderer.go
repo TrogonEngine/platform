@@ -12,13 +12,13 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/gogpu/gogpu/gpu/backend/native"
-	"github.com/gogpu/gogpu/gpu/types"
-	"github.com/gogpu/gogpu/internal/compositor"
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gpucontext"
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
+	"github.com/trogonengine/platform/gpu/backend/native"
+	"github.com/trogonengine/platform/gpu/types"
+	"github.com/trogonengine/platform/internal/compositor"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 const (

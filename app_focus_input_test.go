@@ -3,8 +3,8 @@ package gogpu
 import (
 	"testing"
 
-	"github.com/gogpu/gogpu/input"
-	"github.com/gogpu/gogpu/internal/platform"
+	"github.com/trogonengine/platform/input"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // TestApp_FocusLossResetsInputState pins issue #571: the release of a key or

@@ -33,8 +33,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/gogpu/gogpu"
 	"github.com/gogpu/gpucontext"
+	gogpu "github.com/trogonengine/platform"
 )
 
 func main() {

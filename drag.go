@@ -3,7 +3,7 @@ package gogpu
 import (
 	"fmt"
 
-	"github.com/gogpu/gogpu/internal/platform"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // DragData describes the data to drag from the application window.

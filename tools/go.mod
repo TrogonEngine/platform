@@ -1,4 +1,4 @@
-module github.com/gogpu/gogpu/tools
+module github.com/trogonengine/platform/tools
 
 go 1.25.0
 

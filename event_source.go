@@ -1,8 +1,8 @@
 package gogpu
 
 import (
-	"github.com/gogpu/gogpu/input"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/input"
 )
 
 // eventSourceAdapter bridges gogpu to gpucontext.EventSource interface.

@@ -19,7 +19,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/go-webgpu/goffi/ffi"
+	"github.com/trogonengine/goffi/ffi"
 )
 
 // ptrConstraints holds C-compatible interface descriptors for pointer constraints

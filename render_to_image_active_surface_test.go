@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/gogpu/gogpu/gmath"
+	"github.com/trogonengine/platform/gmath"
 )
 
 // RenderToImage called while a window frame is active (inside OnDraw, where

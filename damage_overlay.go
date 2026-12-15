@@ -1,8 +1,8 @@
 package gogpu
 
 import (
-	"github.com/gogpu/gogpu/internal/compositor"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/compositor"
 )
 
 // initDamageOverlayIfNeeded checks the GOGPU_DEBUG_DAMAGE env var and

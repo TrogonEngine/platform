@@ -4,7 +4,7 @@ import (
 	"image"
 	"testing"
 
-	"github.com/gogpu/gogpu/gpu/types"
+	"github.com/trogonengine/platform/gpu/types"
 )
 
 func TestDefaultConfigValues(t *testing.T) {

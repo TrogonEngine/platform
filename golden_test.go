@@ -24,9 +24,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/gogpu/gogpu"
-	"github.com/gogpu/gogpu/gmath"
-	"github.com/gogpu/gogpu/golden"
+	gogpu "github.com/trogonengine/platform"
+	"github.com/trogonengine/platform/gmath"
+	"github.com/trogonengine/platform/golden"
 )
 
 // goldenScene describes one example scene for golden comparison.

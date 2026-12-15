@@ -14,7 +14,7 @@ The example creates an 800×600 window and draws an RGB triangle. Set `GOGPU_GRA
 
 ## Use the fork
 
-Keep the import `github.com/gogpu/gogpu`. Copy the versioned replacements for platform, gpu, goffi and shader from the [Trogon SDK](https://github.com/TrogonEngine/trogon/blob/main/go.mod) into your application's `go.mod`. Go ignores replacements in dependencies.
+Run `go get github.com/trogonengine/platform@main` and import `github.com/trogonengine/platform` (package `gogpu`). No `replace` lines are needed.
 
 Create the window with `gogpu.NewApp`, register a draw callback with `OnDraw`, then call `Run`. See the [lifecycle](examples/lifecycle), [IME](examples/ime-check) and [multi-window](examples/multiwindow) examples.
 

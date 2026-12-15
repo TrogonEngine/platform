@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gogpu/gogpu/internal/platform"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 const (

@@ -8,8 +8,8 @@ import (
 	"os"
 	"unicode/utf8"
 
-	"github.com/gogpu/gogpu/internal/platform/darwin"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform/darwin"
 )
 
 func imeTracef(format string, args ...any) {

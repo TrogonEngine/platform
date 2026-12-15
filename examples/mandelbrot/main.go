@@ -13,13 +13,13 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/gogpu/gg"
-	_ "github.com/gogpu/gg/gpu" // enable GPU-bound rendering and rasterized tiles
-	"github.com/gogpu/gg/integration/ggcanvas"
-	"github.com/gogpu/gg/text"
-	"github.com/gogpu/gogpu" // https://pkg.go.dev/github.com/gogpu/gogpu#readme-ecosystem
 	"github.com/gogpu/gpucontext"
-	"github.com/gogpu/wgpu"
+	"github.com/trogonengine/gg"
+	_ "github.com/trogonengine/gg/gpu" // enable GPU-bound rendering and rasterized tiles
+	"github.com/trogonengine/gg/integration/ggcanvas"
+	"github.com/trogonengine/gg/text"
+	wgpu "github.com/trogonengine/gpu"
+	gogpu "github.com/trogonengine/platform" // https://pkg.go.dev/github.com/gogpu/gogpu#readme-ecosystem
 )
 
 //go:embed mandelbrot.wgsl

@@ -3,8 +3,8 @@ package gogpu
 import (
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // mockWindow implements platform.PlatformWindow for testing.

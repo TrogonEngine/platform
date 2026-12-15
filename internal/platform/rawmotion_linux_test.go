@@ -8,8 +8,8 @@ import (
 
 	"github.com/gogpu/gpucontext"
 
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
-	"github.com/gogpu/gogpu/internal/platform/wayland"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
+	"github.com/trogonengine/platform/internal/platform/wayland"
 )
 
 // newWaylandLockedTestWindow is a Wayland window with the cursor locked.

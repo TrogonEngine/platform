@@ -5,8 +5,8 @@ package platform
 import (
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
 )
 
 func TestWin32EmptyPostEndResultIsCancellation(t *testing.T) {

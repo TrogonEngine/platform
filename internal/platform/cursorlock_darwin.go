@@ -5,8 +5,8 @@ package platform
 import (
 	"sync/atomic"
 
-	"github.com/gogpu/gogpu/internal/platform/darwin"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform/darwin"
 )
 
 // cursorModeOwner is the window whose locked or confined cursor mode is in

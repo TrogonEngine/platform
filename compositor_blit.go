@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"image"
 
-	"github.com/gogpu/gogpu/internal/compositor"
 	"github.com/gogpu/gpucontext"
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
+	"github.com/trogonengine/platform/internal/compositor"
 )
 
 // EncodeCompositorBlitPass records a non-MSAA blit render pass to the

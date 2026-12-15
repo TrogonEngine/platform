@@ -14,7 +14,7 @@ import (
 
 	"github.com/gogpu/gpucontext"
 
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
 )
 
 // putFP3232 writes v as a little-endian FP3232 (int32 integral, uint32 fraction).

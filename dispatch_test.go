@@ -3,9 +3,9 @@ package gogpu
 import (
 	"testing"
 
-	"github.com/gogpu/gogpu/input"
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/input"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // newTestApp creates an App with WindowManager, EventSource, and InputState

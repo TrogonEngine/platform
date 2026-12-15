@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/gogpu/gogpu/internal/platform"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 func main() {

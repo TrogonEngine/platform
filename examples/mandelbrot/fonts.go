@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/gogpu/gg/text"
+	"github.com/trogonengine/gg/text"
 )
 
 // adapted from https://github.com/gogpu/gg/blob/main/examples/gogpu_integration/main.go

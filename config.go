@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/gogpu/gogpu/gpu/types"
 	"github.com/gogpu/gputypes"
+	"github.com/trogonengine/platform/gpu/types"
 )
 
 const defaultTitle = "GoGPU Application"

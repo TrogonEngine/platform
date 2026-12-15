@@ -13,11 +13,11 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/go-webgpu/goffi/ffi"
-	"github.com/go-webgpu/goffi/types"
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
-	xkbcommon "github.com/gogpu/gogpu/internal/platform/xkb"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/goffi/ffi"
+	"github.com/trogonengine/goffi/types"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
+	xkbcommon "github.com/trogonengine/platform/internal/platform/xkb"
 )
 
 // Config holds configuration for creating a platform window.

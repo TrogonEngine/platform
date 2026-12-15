@@ -4,10 +4,10 @@ import (
 	"image"
 	"testing"
 
-	gpu_types "github.com/gogpu/gogpu/gpu/types"
-	"github.com/gogpu/gogpu/input"
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gpucontext"
+	gpu_types "github.com/trogonengine/platform/gpu/types"
+	"github.com/trogonengine/platform/input"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 func TestNewApp(t *testing.T) {

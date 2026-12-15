@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 func TestWindowManager_AddGet(t *testing.T) {

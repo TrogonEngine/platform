@@ -6,6 +6,6 @@
 // runtime.
 //
 // For WebGPU resource types (textures, buffers, and pipelines), use the
-// concrete API from github.com/gogpu/wgpu or shared values from
+// concrete API from github.com/trogonengine/gpu or shared values from
 // github.com/gogpu/gputypes.
 package types

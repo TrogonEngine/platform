@@ -7,7 +7,7 @@ import (
 	"math"
 
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
 )
 
 // BlitUniformSize is the uniform buffer size for the blit/composite pipeline.

@@ -5,8 +5,8 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/compositor"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/compositor"
 )
 
 // TestDamageSource_ReportDamage_WithRects verifies that rects are stored

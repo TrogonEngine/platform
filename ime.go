@@ -1,8 +1,8 @@
 package gogpu
 
 import (
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // The App implements gpucontext.IMEController. Configuration made before Run

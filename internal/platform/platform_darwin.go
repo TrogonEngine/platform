@@ -11,9 +11,9 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/gogpu/gogpu/internal/platform/darwin"
-	"github.com/gogpu/gogpu/internal/platform/eventqueue"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform/darwin"
+	"github.com/trogonengine/platform/internal/platform/eventqueue"
 )
 
 // darwinWindow holds all per-window state for a macOS window.

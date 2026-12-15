@@ -3,10 +3,10 @@ package gogpu
 import (
 	"testing"
 
-	"github.com/gogpu/gogpu/internal/compositor"
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
+	"github.com/trogonengine/platform/internal/compositor"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 type countingFrameWindow struct {

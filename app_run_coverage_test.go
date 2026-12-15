@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gogpu/gogpu/input"
-	"github.com/gogpu/gogpu/internal/platform"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/input"
+	"github.com/trogonengine/platform/internal/platform"
 )
 
 // mockFrameGaterWindow wraps mockWindow and implements platform.FrameGater.

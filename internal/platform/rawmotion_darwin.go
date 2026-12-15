@@ -5,8 +5,8 @@ package platform
 import (
 	"time"
 
-	"github.com/gogpu/gogpu/internal/platform/darwin"
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/platform/darwin"
 )
 
 // SetRawMouseMotion implements RawMouseMotionController. While raw motion is

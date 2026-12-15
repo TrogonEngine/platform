@@ -5,12 +5,12 @@
 Quick start:
 
 ```go
-// go get github.com/gogpu/gogpu
+// go get github.com/trogonengine/platform
 package main
 
 import (
-	"github.com/gogpu/gogpu"
-	"github.com/gogpu/gogpu/gmath"
+	"github.com/trogonengine/platform"
+	"github.com/trogonengine/platform/gmath"
 )
 
 func main() {

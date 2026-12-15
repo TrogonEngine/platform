@@ -14,8 +14,8 @@ import (
 	"image/color"
 	"log"
 
-	"github.com/gogpu/gogpu"
-	"github.com/gogpu/gogpu/gmath"
+	gogpu "github.com/trogonengine/platform"
+	"github.com/trogonengine/platform/gmath"
 )
 
 func main() {

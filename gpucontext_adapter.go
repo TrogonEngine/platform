@@ -5,7 +5,7 @@ import (
 
 	"github.com/gogpu/gpucontext"
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
 )
 
 // gpuContextAdapter bridges gogpu to gpucontext.DeviceProvider interface.

@@ -2,7 +2,7 @@
 
 package platform
 
-import "github.com/gogpu/gogpu/internal/platform/wayland"
+import "github.com/trogonengine/platform/internal/platform/wayland"
 
 // layerShellOptions converts the platform-level layer-shell config into the
 // Wayland bindings' options, filling in the registry global name/version.

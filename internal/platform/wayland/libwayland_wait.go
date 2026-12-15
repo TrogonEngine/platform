@@ -5,7 +5,7 @@ package wayland
 import (
 	"unsafe"
 
-	"github.com/go-webgpu/goffi/ffi"
+	"github.com/trogonengine/goffi/ffi"
 	"golang.org/x/sys/unix"
 )
 

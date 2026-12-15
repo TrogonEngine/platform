@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
+	wgpu "github.com/trogonengine/gpu"
 )
 
 func TestRendererSurfaceFormatIndependent(t *testing.T) {

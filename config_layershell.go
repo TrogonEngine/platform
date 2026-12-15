@@ -1,6 +1,6 @@
 package gogpu
 
-import "github.com/gogpu/gogpu/internal/platform"
+import "github.com/trogonengine/platform/internal/platform"
 
 // layerShellFromConfig converts the public layer-shell configuration into the
 // platform-level one, or nil when the window is an ordinary desktop window.
