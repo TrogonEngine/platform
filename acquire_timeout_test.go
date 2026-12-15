@@ -27,6 +27,9 @@ func newFakeSwapchain(t *testing.T, acquireErr error) *fakeSwapchain {
 	oldAcquire, oldConfigure := acquireSurfaceTextureFn, configureRenderTargetFn
 	acquireSurfaceTextureFn = func(*wgpu.Surface) (*wgpu.SurfaceTexture, bool, error) {
 		fake.acquires++
+		if fake.acquireErr == nil {
+			return &wgpu.SurfaceTexture{}, false, nil // has no view: the frame ends here
+		}
 		return nil, false, fake.acquireErr
 	}
 	configureRenderTargetFn = func(*RenderTarget, *wgpu.Device, *wgpu.Adapter) error {
@@ -69,7 +72,8 @@ func warnRecords(t *testing.T) *bytes.Buffer {
 
 // A swapchain with no free image in time is healthy. The frame is skipped as a
 // whole, after one wait, and an app that draws on demand keeps its redraw: it
-// already consumed the invalidation, so nothing else would draw the frame.
+// already consumed the invalidation, so nothing else would draw the frame. Only
+// a second timeout in a row reconfigures the surface.
 func TestAcquireTimeoutSkipsTheFrameAndKeepsTheRedraw(t *testing.T) {
 	records := errorRecords(t)
 	fake := newFakeSwapchain(t, fmt.Errorf("acquire: %w", wgpu.ErrTimeout))
@@ -92,7 +96,8 @@ func TestAcquireTimeoutSkipsTheFrameAndKeepsTheRedraw(t *testing.T) {
 		}
 	}
 
-	for frame := 1; frame <= 3; frame++ {
+	for i, configures := range []int{0, 1, 1, 2} {
+		frame := i + 1
 		app.renderFrameGPU([]windowFrame{{window: &Window{surface: ws}, onDraw: draw, scale: 1}})
 		if fake.acquires != frame {
 			t.Fatalf("%d acquires after %d frames, want one wait per frame", fake.acquires, frame)
@@ -100,9 +105,9 @@ func TestAcquireTimeoutSkipsTheFrameAndKeepsTheRedraw(t *testing.T) {
 		if !app.invalidator.Consume() {
 			t.Fatalf("frame %d timed out and left no redraw pending", frame)
 		}
-	}
-	if fake.configures != 0 {
-		t.Errorf("a timeout reconfigured the surface %d times, want 0", fake.configures)
+		if fake.configures != configures {
+			t.Errorf("%d configures after %d timeouts in a row, want %d", fake.configures, frame, configures)
+		}
 	}
 	if ws.state != SurfaceConfigured {
 		t.Errorf("state after a timeout = %v, want SurfaceConfigured", ws.state)
@@ -112,17 +117,37 @@ func TestAcquireTimeoutSkipsTheFrameAndKeepsTheRedraw(t *testing.T) {
 	}
 }
 
-// The manual BeginFrame path has no per-frame reset of its own.
-func TestBeginFrameAcquiresAgainAfterATimeout(t *testing.T) {
-	fake := newFakeSwapchain(t, wgpu.ErrTimeout)
+// An image between two timeouts shows that the compositor is only slow, so the
+// surface is left alone. The manual BeginFrame path has no per-frame reset of
+// its own.
+func TestBeginFrameTimeoutsWithAnImageBetweenDoNotReconfigure(t *testing.T) {
+	fake := newFakeSwapchain(t, nil)
 	ws := configuredTestTarget()
-	for range 2 {
-		if ws.beginFrame(nil, nil, nil) {
-			t.Fatal("beginFrame succeeded without an image")
+	for i, err := range []error{wgpu.ErrTimeout, nil, wgpu.ErrTimeout, nil, wgpu.ErrTimeout} {
+		fake.acquireErr = err
+		ws.beginFrame(nil, nil, nil)
+		if fake.acquires != i+1 {
+			t.Fatalf("%d acquires after %d frames, want one each", fake.acquires, i+1)
 		}
 	}
-	if fake.acquires != 2 || fake.configures != 0 {
-		t.Errorf("acquires %d, configures %d, want 2 and 0", fake.acquires, fake.configures)
+	if fake.configures != 0 {
+		t.Errorf("timeouts with an image between them reconfigured the surface %d times, want 0", fake.configures)
+	}
+}
+
+// A compositor that keeps every image is only woken by a new swapchain. If that
+// cannot be configured, the surface is handled as after an outdated one.
+func TestRepeatedTimeoutsHandleAFailedReconfigure(t *testing.T) {
+	newFakeSwapchain(t, wgpu.ErrTimeout)
+	configureRenderTargetFn = func(*RenderTarget, *wgpu.Device, *wgpu.Adapter) error {
+		return wgpu.ErrSurfaceZeroArea
+	}
+	ws := configuredTestTarget()
+	for range maxAcquireTimeoutRun {
+		ws.recoverFromAcquireError(wgpu.ErrTimeout, nil, nil)
+	}
+	if ws.state != SurfaceReady {
+		t.Errorf("state = %v, want SurfaceReady, waiting for the window to be restored", ws.state)
 	}
 }
 
@@ -206,6 +231,7 @@ func TestRenderAgainAfterOutdatedPresentKeepsTheRedrawOnTimeout(t *testing.T) {
 
 // A surface that never gets an image leaves a trace, but not one per frame.
 func TestAcquireTimeoutsWarnOncePerInterval(t *testing.T) {
+	newFakeSwapchain(t, wgpu.ErrTimeout)
 	records := warnRecords(t)
 	ws := configuredTestTarget()
 	warnings := func() int { return strings.Count(records.String(), "level=WARN") }

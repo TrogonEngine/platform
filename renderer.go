@@ -97,10 +97,12 @@ type RenderTarget struct {
 	lostFails int
 
 	// Acquire timeouts (wgpu.ErrTimeout). acquireTimedOut skips the rest of the
-	// frame whose acquire timed out; acquireTimeouts counts the skipped frames
-	// since acquireTimeoutLogged, when the last warning about them was logged.
-	// Render-thread-owned.
+	// frame whose acquire timed out; acquireTimeoutRun counts the timeouts
+	// since the last image or reconfigure; acquireTimeouts counts the skipped
+	// frames since acquireTimeoutLogged, when the last warning about them was
+	// logged. Render-thread-owned.
 	acquireTimedOut      bool
+	acquireTimeoutRun    int
 	acquireTimeouts      int
 	acquireTimeoutLogged time.Time
 
@@ -739,7 +741,8 @@ func (ws *RenderTarget) CanRender() bool {
 // Recovery follows the wgpu framework.rs pattern:
 //   - ErrSurfaceOutdated → reconfigure (swapchain stale after resize/DPI change)
 //   - ErrSurfaceLost → mark SurfaceLost (caller must recreate)
-//   - ErrTimeout → skip the frame (the surface is fine, the compositor is late)
+//   - ErrTimeout → skip the frame (the compositor is late), reconfigure if the
+//     next acquire times out too
 func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu.Device, adapter *wgpu.Adapter) bool {
 	// The app frame loop normally recycles these in prepareLazyAcquire, but the
 	// exported Renderer.BeginFrame/EndFrame pair reaches beginFrame directly.
@@ -780,6 +783,7 @@ func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu
 		return false
 	}
 
+	ws.acquireTimeoutRun = 0
 	ws.currentSurfaceTexture = surfaceTexture
 
 	// Create texture view for rendering
@@ -805,7 +809,8 @@ func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu
 // recoverFromAcquireError handles surface texture acquisition failures.
 // Outdated surfaces are reconfigured (common after resize/DPI change).
 // Lost surfaces transition to SurfaceLost for caller-level recreation.
-// After a timeout the frame is skipped and the surface left alone.
+// After a timeout the frame is skipped and the surface left alone, unless it
+// keeps timing out.
 func (ws *RenderTarget) recoverFromAcquireError(err error, device *wgpu.Device, adapter *wgpu.Adapter) {
 	switch {
 	case errors.Is(err, wgpu.ErrSurfaceOutdated):
@@ -817,6 +822,9 @@ func (ws *RenderTarget) recoverFromAcquireError(err error, device *wgpu.Device, 
 		}
 	case errors.Is(err, wgpu.ErrTimeout):
 		ws.noteAcquireTimeout()
+		if ws.acquireTimeoutRun >= maxAcquireTimeoutRun {
+			ws.restartTimedOutSurface(device, adapter)
+		}
 	case errors.Is(err, wgpu.ErrSurfaceLost):
 		slog.Error("gogpu: surface lost", "err", err)
 		ws.state = SurfaceLost
@@ -833,6 +841,10 @@ func (ws *RenderTarget) recoverFromAcquireError(err error, device *wgpu.Device, 
 // timed out.
 var errFrameSkipped = fmt.Errorf("gogpu: surface frame skipped: %w", wgpu.ErrTimeout)
 
+// maxAcquireTimeoutRun is the number of acquire timeouts in a row after which
+// the surface is reconfigured.
+const maxAcquireTimeoutRun = 2
+
 // acquireTimeoutLogInterval is the least time between two warnings about
 // acquire timeouts on one surface.
 const acquireTimeoutLogInterval = 30 * time.Second
@@ -844,6 +856,7 @@ const acquireTimeoutLogInterval = 30 * time.Second
 // timing out warns once per acquireTimeoutLogInterval, not once per frame.
 func (ws *RenderTarget) noteAcquireTimeout() {
 	ws.acquireTimedOut = true
+	ws.acquireTimeoutRun++
 	ws.acquireTimeouts++
 	now := time.Now()
 	if now.Sub(ws.acquireTimeoutLogged) < acquireTimeoutLogInterval {
@@ -853,6 +866,22 @@ func (ws *RenderTarget) noteAcquireTimeout() {
 		"skipped", ws.acquireTimeouts, "width", ws.width, "height", ws.height)
 	ws.acquireTimeouts = 0
 	ws.acquireTimeoutLogged = now
+}
+
+// restartTimedOutSurface reconfigures a surface that timed out
+// maxAcquireTimeoutRun times in a row. The compositor may never give back the
+// images it holds: a headless mutter that loses a tick of its frame clock keeps
+// them until the next commit, and a swapchain without a free image cannot make
+// one, so the window would stay frozen. A new swapchain has images to commit.
+// The current frame is still skipped.
+func (ws *RenderTarget) restartTimedOutSurface(device *wgpu.Device, adapter *wgpu.Adapter) {
+	slog.Debug("gogpu: surface keeps timing out, reconfiguring", "timeouts", ws.acquireTimeoutRun)
+	ws.acquireTimeoutRun = 0
+	if ws.width > 0 && ws.height > 0 {
+		if err := configureRenderTargetFn(ws, device, adapter); err != nil {
+			ws.reconfigureFailed(err)
+		}
+	}
 }
 
 // reconfigureFailed handles a reconfigure after an outdated surface that
