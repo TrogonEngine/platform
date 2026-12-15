@@ -51,6 +51,7 @@ type App struct {
 
 	// Multi-thread rendering
 	renderLoop appRenderLoop
+	vsync      atomic.Int32 // a vsyncOverride
 
 	// User callbacks
 	onDraw             func(*Context)
@@ -1345,6 +1346,10 @@ func (a *App) renderFrameMultiThread() {
 // renderFrameGPU performs GPU work for all visible windows.
 // Must run on the render thread inside runInFramePool on macOS.
 func (a *App) renderFrameGPU(frames []windowFrame) {
+	if a.renderer != nil {
+		a.renderer.setVSync(a.renderer.primary, a.VSync())
+	}
+
 	// Apply pending resize for the primary window (if still alive).
 	// Applied during live resize too (Rio pattern): the surface tracks the
 	// window every tick; resize() skips no-op reconfigures, and the Metal

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`App.SetVSync` and `App.VSync`.** Waiting for the display can change while the app runs; the primary window's
+  surface takes the new present mode with its next frame.
+- **`App.Monitors` and `App.SetFullscreenOn`** (Linux). Lists the connected displays with their position, size and
+  refresh rate, through RANDR 1.5 on X11 and `wl_output` on Wayland, and goes fullscreen on a chosen one. Other
+  platforms return `ErrDisplayUnsupported`.
+- **`App.KeyLabel`** (Linux). Returns the character the active keyboard layout prints on a key, for key prompts.
+
+### Fixed
+
+- **Linux: looking up a key's symbol without modifiers crashed in libxkbcommon.** The call passed NULL where the library
+  writes its result.
+
 ### Changed
 
 - **Dependencies: naga v0.22.7 → v0.22.8.** The validator now refuses entry point arguments/results and struct

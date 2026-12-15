@@ -886,13 +886,16 @@ func (h *Handle) stateKeyGetLayout(key uint32) uint32 {
 // key is the xkbcommon keycode (evdev + 8).
 func (h *Handle) keymapKeyGetSymsByLevel(key, layout, level uint32) (uint32, int32) {
 	var symsPtr unsafe.Pointer
+	// The argument is the address of symsPtr, and args holds the address of
+	// each argument.
+	symsOut := unsafe.Pointer(&symsPtr)
 	var count int32
 	args := [5]unsafe.Pointer{
 		unsafe.Pointer(&h.keymap),
 		unsafe.Pointer(&key),
 		unsafe.Pointer(&layout),
 		unsafe.Pointer(&level),
-		unsafe.Pointer(&symsPtr),
+		unsafe.Pointer(&symsOut),
 	}
 	_, _ = ffi.CallFunction(&h.cifKeymapKeyGetSymsByLevel, h.fnKeymapKeyGetSymsByLevel, unsafe.Pointer(&count), args[:])
 

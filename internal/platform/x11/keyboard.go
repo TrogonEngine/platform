@@ -528,3 +528,17 @@ func KeysymToRune(sym Keysym) (rune, bool) {
 
 	return 0, false
 }
+
+// KeysymLabel returns what is printed on a key that gives sym: its character,
+// in upper case for letters. Keys without a visible character give "".
+func KeysymLabel(sym Keysym) string {
+	r, ok := KeysymToRune(sym)
+	if !ok || !unicode.IsGraphic(r) || unicode.IsSpace(r) {
+		return ""
+	}
+	// German keyboards print the sharp s in lower case.
+	if r != 'ß' {
+		r = unicode.ToUpper(r)
+	}
+	return string(r)
+}

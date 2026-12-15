@@ -546,6 +546,24 @@ func (ws *RenderTarget) configure(device *wgpu.Device, adapter *wgpu.Adapter) er
 	})
 }
 
+// setVSync switches the present mode of a surface, between frames on the
+// render thread. A surface not configured yet picks it up when it is. When the
+// switch fails the surface is left unconfigured, and the next frame's resize
+// configures it again.
+func (r *Renderer) setVSync(ws *RenderTarget, vsync bool) {
+	if ws == nil || ws.vsync == vsync {
+		return
+	}
+	ws.vsync = vsync
+	if ws.state != SurfaceConfigured {
+		return
+	}
+	if err := configureRenderTargetFn(ws, r.device, r.adapter); err != nil {
+		slog.Warn("gogpu: switching vsync failed, retrying next frame", "vsync", vsync, "err", err)
+		ws.state = SurfaceReady
+	}
+}
+
 // resolvePresentMode selects the best available present mode following the
 // Rust wgpu fallback pattern. For VSync on (AutoVsync): FifoRelaxed -> Fifo.
 // For VSync off (AutoNoVsync): Immediate -> Mailbox -> Fifo.

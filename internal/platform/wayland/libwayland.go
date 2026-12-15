@@ -40,7 +40,12 @@ type LibwaylandHandle struct {
 	surface uintptr        // wl_surface* for Vulkan
 
 	// Intermediate objects (kept for cleanup)
-	registry   uintptr // wl_registry* proxy
+	registry uintptr // wl_registry* proxy
+
+	// outputs holds the wl_output* proxies bound for SetFullscreenOn, by
+	// registry global.
+	outputs map[uint32]uintptr
+
 	compositor uintptr // wl_compositor* proxy
 
 	// xdg-shell objects (required for Vulkan presentation)
@@ -227,6 +232,7 @@ type LibwaylandHandle struct {
 
 	// Data symbols (interface descriptors — pointers to static C structs)
 	registryInterface      unsafe.Pointer // &wl_registry_interface
+	outputInterface        unsafe.Pointer // &wl_output_interface
 	compositorInterface    unsafe.Pointer // &wl_compositor_interface
 	surfaceInterface       unsafe.Pointer // &wl_surface_interface
 	regionInterface        unsafe.Pointer // &wl_region_interface
@@ -422,6 +428,11 @@ func (h *LibwaylandHandle) Close() {
 	h.UnregisterXdgProxies()
 	h.UnregisterToplevel()
 
+	for global, output := range h.outputs {
+		h.proxyDestroy(output)
+		delete(h.outputs, global)
+	}
+
 	// Destroy clipboard objects (before cursor shape, pointer constraints, and input)
 	h.DestroyClipboard()
 
@@ -609,6 +620,7 @@ func (h *LibwaylandHandle) resolveSymbols() error {
 		{"wl_shm_pool_interface", &h.shmPoolInterface},
 		{"wl_buffer_interface", &h.bufferInterface},
 		{"wl_seat_interface", &h.seatInterface},
+		{"wl_output_interface", &h.outputInterface},
 		{"wl_pointer_interface", &h.pointerInterface},
 		{"wl_keyboard_interface", &h.keyboardInterface},
 		{"wl_touch_interface", &h.touchInterface},

@@ -651,6 +651,27 @@ func (h *LibwaylandHandle) SetFullscreen() {
 	h.marshalVoid(h.xdgToplevel, 11, 0) // NULL output = default
 }
 
+// SetFullscreenOn requests fullscreen mode on one output, named by its
+// registry global. A window already fullscreen moves to that output.
+func (h *LibwaylandHandle) SetFullscreenOn(global, version uint32) error {
+	if h.xdgToplevel == 0 {
+		return fmt.Errorf("wayland: the window has no toplevel")
+	}
+	output, ok := h.outputs[global]
+	if !ok {
+		var err error
+		if output, err = h.registryBind(global, h.outputInterface, version); err != nil {
+			return err
+		}
+		if h.outputs == nil {
+			h.outputs = map[uint32]uintptr{}
+		}
+		h.outputs[global] = output
+	}
+	h.MarshalVoidOnToplevel(uint32(xdgToplevelSetFullscreen), output)
+	return nil
+}
+
 // Toplevel returns the xdg_toplevel proxy pointer.
 // Used by CSD for move/resize operations.
 func (h *LibwaylandHandle) Toplevel() uintptr {

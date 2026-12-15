@@ -302,7 +302,11 @@ const (
 	outputEventMode     Opcode = 1 // mode(flags, width, height, refresh)
 	outputEventDone     Opcode = 2 // done()
 	outputEventScale    Opcode = 3 // scale(factor: int) [v2]
+	outputEventName     Opcode = 4 // name(name: string) [v4]
 )
+
+// outputModeCurrent is the wl_output.mode flag of the mode in use.
+const outputModeCurrent = 1
 
 // WlOutput represents the wl_output interface.
 // It provides information about an output (monitor), including its scale factor.
@@ -313,6 +317,7 @@ type WlOutput struct {
 	mu       sync.Mutex
 	scale    int32
 	subpixel int32 // wl_output_subpixel enum from geometry event (0=unknown,1=none,2=h_rgb,3=h_bgr,4=v_rgb,5=v_bgr)
+	info     OutputInfo
 
 	// Event handlers
 	onScale func(scale int32)
@@ -368,36 +373,71 @@ func (o *WlOutput) dispatch(msg *Message) error {
 		return o.handleScale(msg)
 	case outputEventGeometry:
 		return o.handleGeometry(msg)
-	case outputEventMode, outputEventDone:
+	case outputEventMode:
+		return o.handleMode(msg)
+	case outputEventName:
+		return o.handleName(msg)
+	case outputEventDone:
 		return nil
 	default:
 		return nil
 	}
 }
 
-// handleGeometry extracts the subpixel field from the geometry event.
+// handleGeometry extracts the position, subpixel, make and model fields from
+// the geometry event.
 // Wire format: x(int) y(int) phys_w(int) phys_h(int) subpixel(int) make(string) model(string) transform(int)
 func (o *WlOutput) handleGeometry(msg *Message) error {
 	decoder := NewDecoder(msg.Args)
-	if _, err := decoder.Int32(); err != nil { // x
-		return err
+	var fields [5]int32 // x, y, physical_width, physical_height, subpixel
+	for i := range fields {
+		v, err := decoder.Int32()
+		if err != nil {
+			return err
+		}
+		fields[i] = v
 	}
-	if _, err := decoder.Int32(); err != nil { // y
-		return err
-	}
-	if _, err := decoder.Int32(); err != nil { // physical_width
-		return err
-	}
-	if _, err := decoder.Int32(); err != nil { // physical_height
-		return err
-	}
-	subpixel, err := decoder.Int32()
+	// The names only label the output, so a message without them still counts.
+	maker, _ := decoder.String()
+	model, _ := decoder.String()
+
+	o.mu.Lock()
+	o.info.X, o.info.Y = fields[0], fields[1]
+	o.subpixel = fields[4]
+	o.info.Make, o.info.Model = maker, model
+	o.mu.Unlock()
+	return nil
+}
+
+// handleMode keeps the mode in use. Compositors may list the others too.
+func (o *WlOutput) handleMode(msg *Message) error {
+	decoder := NewDecoder(msg.Args)
+	flags, err := decoder.Uint32()
 	if err != nil {
 		return err
 	}
-
+	var fields [3]int32 // width, height, refresh in mHz
+	for i := range fields {
+		if fields[i], err = decoder.Int32(); err != nil {
+			return err
+		}
+	}
+	if flags&outputModeCurrent == 0 {
+		return nil
+	}
 	o.mu.Lock()
-	o.subpixel = subpixel
+	o.info.Width, o.info.Height, o.info.Refresh = fields[0], fields[1], fields[2]
+	o.mu.Unlock()
+	return nil
+}
+
+func (o *WlOutput) handleName(msg *Message) error {
+	name, err := NewDecoder(msg.Args).String()
+	if err != nil {
+		return err
+	}
+	o.mu.Lock()
+	o.info.Name = name
 	o.mu.Unlock()
 	return nil
 }
