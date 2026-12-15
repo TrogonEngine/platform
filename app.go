@@ -642,8 +642,8 @@ func (a *App) runFrame() {
 	// Clamp deltaTime after long idle (WaitEvents can block for seconds/minutes).
 	// Without clamping, physics and animations would jump on the first frame.
 	// 66ms = ~15 FPS minimum, a safe upper bound for a single frame step.
-	if deltaTime > 0.066 {
-		deltaTime = 0.066
+	if deltaTime > maxDeltaTime {
+		deltaTime = maxDeltaTime
 	}
 
 	// onUpdate: ALWAYS when loop is active (ANIMATING + CONTINUOUS).
@@ -686,7 +686,15 @@ func (a *App) runFrame() {
 // frameGateTimeout bounds waitForFrameGate. A Wayland window that is
 // minimized or on another workspace gets no frame callbacks at all, so
 // without a bound onUpdate would stop until the window is shown again.
-var frameGateTimeout = 100 * time.Millisecond
+//
+// It is shorter than maxDeltaTime, so the deltaTime of a hidden window adds up
+// to real time, and longer than a frame at 24 Hz, so a slow display does not
+// time out.
+var frameGateTimeout = 60 * time.Millisecond
+
+// maxDeltaTime caps, in seconds, the deltaTime passed to onUpdate after the
+// loop was idle for long.
+const maxDeltaTime = 0.066
 
 // waitForFrameGate blocks while a frame is due but the compositor still holds
 // the previous one (Wayland frame callback pending), so OnDraw would be
@@ -694,7 +702,7 @@ var frameGateTimeout = 100 * time.Millisecond
 // thousands of times per drawn frame. Events that arrive meanwhile are
 // processed; Quit, window close and device loss end the wait. After
 // frameGateTimeout the wait ends with the gate still closed: the loop then
-// ticks onUpdate without drawing, about ten times a second while hidden.
+// ticks onUpdate without drawing, about 16 times a second while hidden.
 func (a *App) waitForFrameGate() {
 	if a.frameCallbackReady() {
 		return
@@ -1505,8 +1513,8 @@ func (a *App) modalFrameTick() {
 	a.lastFrame = now
 
 	// Clamp deltaTime after long idle (same as main loop).
-	if deltaTime > 0.066 {
-		deltaTime = 0.066
+	if deltaTime > maxDeltaTime {
+		deltaTime = maxDeltaTime
 	}
 
 	// Update input state
