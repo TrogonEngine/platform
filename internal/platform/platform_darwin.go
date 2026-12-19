@@ -797,7 +797,7 @@ func (w *darwinWindow) pollEvents() Event {
 	// Check if window should close — queue once, not every call.
 	if !w.shouldClose && w.window != nil && w.window.ShouldClose() {
 		w.shouldClose = true
-		w.events.Push(Event{WindowID: w.id, Type: EventClose})
+		w.events.Push(Event{WindowID: w.id, Type: EventClose, CloseApproved: true})
 	}
 
 	// Check for resize — queue if logical OR physical size changed.

@@ -80,7 +80,11 @@ func (w *Window) SetOnResize(fn func(int, int)) {
 func (w *Window) SetOnClose(fn func() bool) {
 	w.onClose = fn
 	if closer, ok := w.platWindow.(PlatformWindowCloser); ok {
-		closer.SetOnClose(fn)
+		if fn == nil {
+			closer.SetOnClose(nil)
+		} else {
+			closer.SetOnClose(w.safeOnClose)
+		}
 	}
 }
 

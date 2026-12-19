@@ -1401,7 +1401,7 @@ func (a *App) windowCloseEvent(event *platform.Event) {
 
 	// A forced close (window destroyed, display connection lost) cannot be
 	// vetoed: there is nothing left to keep open.
-	if !event.Forced && !w.safeOnClose() {
+	if !event.Forced && !event.CloseApproved && !w.safeOnClose() {
 		return
 	}
 

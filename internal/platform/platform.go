@@ -113,6 +113,9 @@ type Event struct {
 	// destroyed behind the application's back, or the display connection
 	// failed. Close handlers are not consulted.
 	Forced bool
+	// CloseApproved means the native delegate already obtained permission
+	// from the close handler. Normal quit-on-last-window policy still applies.
+	CloseApproved bool
 }
 
 // EventPayload holds the data an Event carries behind a pointer.

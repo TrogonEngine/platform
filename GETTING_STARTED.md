@@ -14,6 +14,8 @@ The package name is `gogpu`. Use `@main`: the older tags come from upstream and 
 
 ## Open a window
 
+From the repository root, run the triangle example.
+
 ```sh
 go run ./examples/triangle
 ```
