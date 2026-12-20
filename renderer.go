@@ -813,6 +813,12 @@ func (ws *RenderTarget) resize(width, height int, device *wgpu.Device, adapter *
 		return
 	}
 
+	// No surface (a mobile app between native windows): the surface built
+	// for the next window is configured at that window's size.
+	if ws.surface == nil {
+		return
+	}
+
 	// Skip no-op resize. ConfigureSurface is expensive (involves device wait idle
 	// and surface reconfiguration), so avoid calling it when dimensions are unchanged.
 	// A surface left unconfigured at the same size still configures: a failed

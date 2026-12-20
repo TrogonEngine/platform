@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A NativeActivity app: no Java or Kotlin code (hasCode="false"). Android
+  loads lib/arm64-v8a/libmain.so (android.app.lib_name "main") and calls its
+  ANativeActivity_onCreate, which the Trogon Engine platform exports.
+  build-apk.sh replaces the package name with $APP_ID.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.trogonengine.example"
+    android:versionCode="1"
+    android:versionName="0.1">
+
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
+
+    <!-- The renderer uses Vulkan 1.1 (VK_KHR_android_surface). -->
+    <uses-feature android:name="android.hardware.vulkan.version"
+        android:version="0x401000" android:required="true" />
+
+    <application
+        android:label="Trogon"
+        android:hasCode="false"
+        android:extractNativeLibs="true"
+        android:theme="@android:style/Theme.NoTitleBar">
+
+        <!-- configChanges: rotation, a new density, a keyboard or night mode
+             resize the native window and report the change instead of
+             destroying the activity, so the app keeps its state. -->
+        <activity android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data android:name="android.app.lib_name" android:value="main" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
