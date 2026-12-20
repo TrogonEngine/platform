@@ -1041,13 +1041,13 @@ func (w *x11Window) queueEvent(event PlatformEvent) {
 }
 
 // QueueEvent is an exported wrapper for queueEvent, used by the platform
-// layer's WaitEvents to enqueue events read during idle wait.
+// layer to enqueue events it read from the connection itself (XDND source).
 func (p *Platform) QueueEvent(event PlatformEvent) {
 	p.primary.queueEvent(event)
 }
 
 // HandleEvent is an exported wrapper for handleEvent, used by the platform
-// layer's WaitEvents to process raw X11 events read during idle wait.
+// layer to process raw X11 events it read from the connection itself.
 func (p *Platform) HandleEvent(event Event) PlatformEvent {
 	return p.handleEvent(event)
 }
@@ -1739,6 +1739,25 @@ func (p *Platform) GetHandle() (display, window uintptr) {
 
 	logger().Debug("GetHandle", "display", fmt.Sprintf("%#x", p.xlib.display), "window", fmt.Sprintf("%#x", uintptr(w.window)))
 	return p.xlib.display, uintptr(w.window)
+}
+
+// SetEventNotify makes the connection send a token on ch, without blocking,
+// whenever it reads an event and when it closes (see
+// Connection.SetEventNotify). Call it after Init.
+func (p *Platform) SetEventNotify(ch chan<- struct{}) {
+	if p.conn != nil {
+		p.conn.SetEventNotify(ch)
+	}
+}
+
+// HasPendingEvents reports whether PollEvents may have something to return
+// without waiting: a queued platform event, a raw event read from the
+// connection, or a closed (or never opened) connection.
+func (p *Platform) HasPendingEvents() bool {
+	if p.primary != nil && p.primary.events.Len() > 0 {
+		return true
+	}
+	return p.conn == nil || p.conn.HasPendingEvents()
 }
 
 // PollEventTimeout checks for a pending X11 event with a configurable timeout.

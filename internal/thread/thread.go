@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
-	"strconv"
+	"sync"
 	"sync/atomic"
 )
 
@@ -29,11 +29,37 @@ var ErrStopped = errors.New("thread: stopped")
 // Thread represents a dedicated OS thread for specific operations.
 // All function calls are serialized and executed on the same thread.
 type Thread struct {
-	funcs   chan func()
+	funcs   chan *call
 	done    chan struct{} // closed by Stop
 	exited  chan struct{} // closed by the worker after draining funcs
 	running atomic.Bool
-	goid    uint64 // ID of the goroutine that runs funcs, set before New returns
+	busy    atomic.Bool // set by the worker while it runs a call
+	goid    uint64      // ID of the goroutine that runs funcs, set before New returns
+}
+
+// call is one queued function. Synchronous calls wait on reply, which
+// holds at most the one send the worker makes, so a call is recycled
+// through callPool once its caller has read the result.
+type call struct {
+	void  func()
+	val   func() any
+	async bool
+	reply chan struct{}
+	res   threadResult
+}
+
+var callPool = sync.Pool{New: func() any {
+	return &call{reply: make(chan struct{}, 1)}
+}}
+
+func getCall() *call { return callPool.Get().(*call) }
+
+// putCall clears c and returns it to the pool. Only call it once nothing
+// else can touch c: after its reply was read, or after an async call was
+// taken off the queue.
+func putCall(c *call) {
+	*c = call{reply: c.reply}
+	callPool.Put(c)
 }
 
 // currentGoroutineID returns the ID of the calling goroutine, read from the
@@ -42,25 +68,33 @@ func currentGoroutineID() uint64 {
 	var buf [64]byte
 	b := buf[:runtime.Stack(buf[:], false)]
 	b = bytes.TrimPrefix(b, []byte("goroutine "))
-	if i := bytes.IndexByte(b, ' '); i > 0 {
-		b = b[:i]
+	var id uint64
+	for _, d := range b {
+		if d < '0' || d > '9' {
+			break
+		}
+		id = id*10 + uint64(d-'0')
 	}
-	id, _ := strconv.ParseUint(string(b), 10, 64)
 	return id
 }
 
 // onThread reports whether the caller is the thread's own goroutine. A
 // synchronous call from there must run inline: queuing it would wait on
 // the very loop that is executing the caller.
+//
+// The worker can only be the caller while it runs a call, so busy rules
+// out the common case (an idle worker) without reading the goroutine ID,
+// which costs a stack walk. Only a caller that races a running call pays
+// for the exact check.
 func (t *Thread) onThread() bool {
-	return t.goid != 0 && currentGoroutineID() == t.goid
+	return t.goid != 0 && t.busy.Load() && currentGoroutineID() == t.goid
 }
 
 // New creates a new thread and starts it.
 // The thread is locked to an OS thread (runtime.LockOSThread).
 func New() *Thread {
 	t := &Thread{
-		funcs:  make(chan func(), 16), // Buffered for async calls
+		funcs:  make(chan *call, 16), // Buffered for async calls
 		done:   make(chan struct{}),
 		exited: make(chan struct{}),
 	}
@@ -79,8 +113,8 @@ func New() *Thread {
 
 		for {
 			select {
-			case f := <-t.funcs:
-				f()
+			case c := <-t.funcs:
+				t.run(c)
 			case <-t.done:
 				t.drain()
 				return
@@ -90,6 +124,32 @@ func New() *Thread {
 
 	<-ready // Wait for thread to be ready
 	return t
+}
+
+// run executes c on the worker. An async call is recycled before it runs
+// and, as before, a panic in it is not recovered. A synchronous call
+// records its result or panic and signals its caller.
+func (t *Thread) run(c *call) {
+	t.busy.Store(true)
+	defer t.busy.Store(false)
+	if c.async {
+		f := c.void
+		putCall(c)
+		f()
+		return
+	}
+	c.exec()
+	c.reply <- struct{}{}
+}
+
+// exec runs the call's function, capturing its value or panic in c.res.
+func (c *call) exec() {
+	defer recoverResult(&c.res)
+	if c.val != nil {
+		c.res.val = c.val()
+		return
+	}
+	c.void()
 }
 
 // threadResult carries a value or a panic across a goroutine boundary.
@@ -128,63 +188,69 @@ func (t *Thread) drain() {
 	defer close(t.exited)
 	for {
 		select {
-		case f := <-t.funcs:
-			f()
+		case c := <-t.funcs:
+			t.run(c)
 		default:
 			return
 		}
 	}
 }
 
-// submit queues wrapped and waits for its result. It returns ErrStopped if
-// the thread stops before wrapped runs.
+// submit queues the synchronous call c and waits for its result. It
+// returns ErrStopped if the thread stops before c runs. It takes c over:
+// c goes back to the pool unless it may still sit in the queue.
 //
-// Called from the thread's own goroutine, wrapped runs inline: queuing it
+// Called from the thread's own goroutine, c runs inline: queuing it
 // would wait on the very loop that is executing the caller. That holds
 // during the drain after Stop as well.
-func (t *Thread) submit(wrapped func(chan<- threadResult)) (threadResult, error) {
-	res := make(chan threadResult, 1)
+func (t *Thread) submit(c *call) (threadResult, error) {
 	if t.onThread() {
-		wrapped(res)
-		return <-res, nil
+		c.exec()
+		return t.finish(c), nil
 	}
 	if !t.running.Load() {
+		putCall(c)
 		return threadResult{}, ErrStopped
 	}
 
 	select {
-	case t.funcs <- func() { wrapped(res) }:
+	case t.funcs <- c:
 	case <-t.done:
+		putCall(c)
 		return threadResult{}, ErrStopped
 	}
 
 	select {
-	case r := <-res:
-		return r, nil
+	case <-c.reply:
+		return t.finish(c), nil
 	case <-t.exited:
 		// The worker drains funcs before closing exited, so a result
-		// produced during the drain is already in res.
+		// produced during the drain is already in reply.
 		select {
-		case r := <-res:
-			return r, nil
+		case <-c.reply:
+			return t.finish(c), nil
 		default:
+			// c may still be in the queue (sent after the drain
+			// emptied it); leave it to the garbage collector.
 			return threadResult{}, ErrStopped
 		}
 	}
+}
+
+// finish takes the result out of a completed call and recycles it.
+func (t *Thread) finish(c *call) threadResult {
+	r := c.res
+	putCall(c)
+	return r
 }
 
 // Call executes f on the thread and waits for completion.
 // Returns the result from f. Any panic from f is re-panicked on the caller.
 // Returns ErrStopped, without running f, if the thread is stopped.
 func (t *Thread) Call(f func() any) (any, error) {
-	r, err := t.submit(func(res chan<- threadResult) {
-		var r threadResult
-		func() {
-			defer recoverResult(&r)
-			r.val = f()
-		}()
-		res <- r
-	})
+	c := getCall()
+	c.val = f
+	r, err := t.submit(c)
 	if err != nil {
 		return nil, err
 	}
@@ -196,14 +262,9 @@ func (t *Thread) Call(f func() any) (any, error) {
 // Any panic from f is re-panicked on the caller.
 // Returns ErrStopped, without running f, if the thread is stopped.
 func (t *Thread) CallVoid(f func()) error {
-	r, err := t.submit(func(res chan<- threadResult) {
-		var r threadResult
-		func() {
-			defer recoverResult(&r)
-			f()
-		}()
-		res <- r
-	})
+	c := getCall()
+	c.void = f
+	r, err := t.submit(c)
 	if err != nil {
 		return err
 	}
@@ -218,11 +279,16 @@ func (t *Thread) CallAsync(f func()) {
 		return
 	}
 
+	c := getCall()
+	c.void = f
+	c.async = true
 	select {
-	case t.funcs <- f:
+	case t.funcs <- c:
 	case <-t.done:
+		putCall(c)
 	default:
 		// Channel full - execute synchronously to avoid deadlock
+		putCall(c)
 		_ = t.CallVoid(f)
 	}
 }
