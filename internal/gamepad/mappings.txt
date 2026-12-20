@@ -1,0 +1,27 @@
+# Gamepad mappings, in the line format of SDL's game controller database.
+#
+# Origin: original work for The Waterworks, moved to the platform module.
+# Written from the event codes in the Linux kernel's
+# Documentation/input/gamepad.rst and its xpad, hid-playstation and
+# hid-nintendo drivers.
+# License: the license of this repository (MIT). No line is copied from
+# SDL_GameControllerDB (zlib) or from any other database.
+#
+# Only pads whose layout a kernel driver defines are listed. A pad that is
+# not here uses the kernel's documented layout, which is right for most.
+# Version 0000 in a GUID stands for every version of the model.
+
+# xpad: A B X Y LB RB View Menu Guide LS RS; LX LY LT RX RY RT; one hat.
+030000005e0400008e02000000000000,Xbox 360 Controller,type:xbox360,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,
+030000005e040000ea02000000000000,Xbox One S Controller,type:xboxone,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,
+03000000de280000ff11000000000000,Steam Virtual Gamepad,type:xbox360,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,
+
+# hid-playstation: Cross Circle Triangle Square L1 R1 L2 R2 Create Options
+# PS L3 R3; LX LY L2 RX RY R2; one hat. USB, then Bluetooth.
+030000004c050000e60c000011810000,DualSense Wireless Controller,type:ps5,a:b0,b:b1,y:b2,x:b3,leftshoulder:b4,rightshoulder:b5,back:b8,start:b9,guide:b10,leftstick:b11,rightstick:b12,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,
+050000004c050000e60c000000810000,DualSense Wireless Controller,type:ps5,a:b0,b:b1,y:b2,x:b3,leftshoulder:b4,rightshoulder:b5,back:b8,start:b9,guide:b10,leftstick:b11,rightstick:b12,leftx:a0,lefty:a1,lefttrigger:a2,rightx:a3,righty:a4,righttrigger:a5,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,
+
+# hid-nintendo: B A X Y Capture L R ZL ZR Minus Plus Home LS RS; LX LY RX
+# RY; one hat. USB, then Bluetooth.
+030000007e0500000920000011810000,Nintendo Switch Pro Controller,type:switchpro,a:b0,b:b1,y:b2,x:b3,leftshoulder:b5,rightshoulder:b6,lefttrigger:b7,righttrigger:b8,back:b9,start:b10,guide:b11,leftstick:b12,rightstick:b13,leftx:a0,lefty:a1,rightx:a2,righty:a3,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,
+050000007e0500000920000001800000,Nintendo Switch Pro Controller,type:switchpro,a:b0,b:b1,y:b2,x:b3,leftshoulder:b5,rightshoulder:b6,lefttrigger:b7,righttrigger:b8,back:b9,start:b10,guide:b11,leftstick:b12,rightstick:b13,leftx:a0,lefty:a1,rightx:a2,righty:a3,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,platform:Linux,

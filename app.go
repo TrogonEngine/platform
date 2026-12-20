@@ -11,6 +11,7 @@ import (
 
 	"github.com/gogpu/gpucontext"
 	"github.com/trogonengine/platform/input"
+	"github.com/trogonengine/platform/internal/gamepad"
 	"github.com/trogonengine/platform/internal/platform"
 	"github.com/trogonengine/platform/internal/thread"
 )
@@ -121,6 +122,12 @@ type App struct {
 
 	// Input state for Ebiten-style polling (KeyJustPressed, etc.)
 	inputState *input.State
+
+	// Gamepads (Config.Gamepads): the backend and its event queue while
+	// running, the callback, and the mappings evdev pads are read with.
+	gamepads        *gamepads
+	onGamepad       func(input.GamepadEvent)
+	gamepadMappings *gamepad.Mappings
 
 	// Input event queue for SDL-style PollInputEvent (ADR-058).
 	// Lazy-initialized on first PollInputEvent call. Events are collected
@@ -599,6 +606,7 @@ func (a *App) syncInitialSurfaceSize() {
 // points into unloaded code and SIGSEGVs. Close the display while the ICD
 // is still loaded, release the instance afterwards.
 func (a *App) shutdown(platWindow platform.PlatformWindow) {
+	a.stopGamepads()
 	a.onRenderThread(func() {
 		a.renderer.WaitForGPU()
 		a.renderer.DrainDeferredDestroys()
@@ -675,6 +683,7 @@ func (a *App) startRunLoop() {
 		a.invalidator.setWakeup(a.manager.WakeUp)
 	}
 	a.wakeupFn.Store(a.manager.WakeUp)
+	a.startGamepads()
 	if a.pendingRedraw.Swap(false) {
 		a.invalidator.Invalidate()
 	}
@@ -817,6 +826,7 @@ func (a *App) beginInputFrame() {
 		a.inputState.Update()
 	}
 	a.inputEvents = a.inputEvents[:0]
+	a.beginGamepadFrame()
 }
 
 // waitForFrameGate blocks while a frame is due but the compositor still holds
@@ -1066,6 +1076,10 @@ func (a *App) processEventsMultiThread() {
 	for i := range a.secondaryResizes {
 		a.handleSecondaryResize(a.secondaryResizes[i])
 	}
+
+	// Gamepads are read with the window's events, so their events reach
+	// the same frame on the same thread.
+	a.pollGamepads()
 
 	// Dispatch end-of-frame events (gestures computed from pointer events)
 	if a.eventSource != nil {

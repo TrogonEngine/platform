@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refresh rate, through RANDR 1.5 on X11 and `wl_output` on Wayland, and goes fullscreen on a chosen one. Other
   platforms return `ErrDisplayUnsupported`.
 - **`App.KeyLabel`** (Linux). Returns the character the active keyboard layout prints on a key, for key prompts.
+- **Gamepads** (`Config.WithGamepads`). Pads are read in the W3C standard layout: `App.Gamepads` (also
+  `Input().Gamepads()`) for polling, with just-pressed edges, stick and axis dead-zone helpers and button labels per
+  family; `App.PollGamepadEvent` and `App.OnGamepad` for connects, disconnects, buttons and coalesced axis motion,
+  delivered with the window's events on the main thread. IDs are never reused; `GamepadInfo` gives name, SDL GUID,
+  USB IDs and family. `App.SetGamepadRumble` drives both motors. Linux reads evdev without cgo, follows hot-plug through
+  inotify, never opens keyboards or mice, prefers Steam Input's virtual pad and maps pads through a mapping database
+  in SDL's format (`App.AddGamepadMappings`); Windows reads XInput; the browser reads the Gamepad API. macOS finds no
+  pads yet.
 
 - **Key events carry the text of the keyboard layout.** `gpucontext.KeyEvent.LayoutText`, in `App.PollInputEvent` and
   the `EventSource` callbacks, is what the key types with Shift and Caps Lock applied, and Ctrl, Alt and Command

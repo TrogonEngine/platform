@@ -1,0 +1,37 @@
+# Authored, not captured: written by hand from the kernel source named below,
+# in the format of /proc/bus/input/devices. Replace with a real capture when
+# the hardware is here.
+# Source: drivers/hid/hid-playstation.c (ps_gamepad_create, ps_sensors_create, ps_touchpad_create)
+
+I: Bus=0003 Vendor=054c Product=0ce6 Version=8111
+N: Name="Sony Interactive Entertainment DualSense Wireless Controller"
+P: Phys=usb-0000:00:14.0-2/input3
+S: Sysfs=/devices/fixture/input/input6
+U: Uniq=
+H: Handlers=event6
+B: PROP=0
+B: EV=20000b
+B: KEY=7fdb000000000000 0 0 0 0
+B: ABS=3003f
+
+I: Bus=0003 Vendor=054c Product=0ce6 Version=8111
+N: Name="Sony Interactive Entertainment DualSense Wireless Controller Motion Sensors"
+P: Phys=usb-0000:00:14.0-2/input3
+S: Sysfs=/devices/fixture/input/input7
+U: Uniq=
+H: Handlers=event7
+B: PROP=40
+B: EV=19
+B: ABS=3f
+
+I: Bus=0003 Vendor=054c Product=0ce6 Version=8111
+N: Name="Sony Interactive Entertainment DualSense Wireless Controller Touchpad"
+P: Phys=usb-0000:00:14.0-2/input3
+S: Sysfs=/devices/fixture/input/input8
+U: Uniq=
+H: Handlers=event8
+B: PROP=5
+B: EV=b
+B: KEY=2420 10000 0 0 0 0
+B: ABS=260800000000003
+
