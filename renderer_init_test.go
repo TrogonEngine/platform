@@ -386,3 +386,62 @@ func TestRequiredAndOptionalDeviceFeatures(t *testing.T) {
 		t.Fatalf("device request = %+v, want all required and only supported optional features", desc)
 	}
 }
+
+func TestOptionalRayQueryDevice(t *testing.T) {
+	const rays = gputypes.Features(gputypes.FeatureRayQuery)
+	const timestamp = gputypes.Features(gputypes.FeatureTimestampQuery)
+	const bc = gputypes.Features(gputypes.FeatureTextureCompressionBC)
+	limits := gputypes.DefaultLimits()
+	limits.MaxBlasGeometryCount = 8
+	limits.MaxBlasPrimitiveCount = 64
+	limits.MaxTlasInstanceCount = 4
+	limits.MaxAccelerationStructuresPerShaderStage = 1
+	partial := limits
+	partial.MaxTlasInstanceCount = 0
+	for _, tc := range []struct {
+		name                      string
+		backend                   gputypes.Backend
+		supported                 gputypes.Features
+		limits                    gputypes.Limits
+		wantRay, reject, required bool
+	}{
+		{"enabled", gputypes.BackendVulkan, bc | rays, limits, true, false, false},
+		{"no feature", gputypes.BackendVulkan, bc, limits, false, false, false},
+		{"missing limit", gputypes.BackendVulkan, bc | rays, partial, false, false, false},
+		{"other backend", gputypes.BackendMetal, bc | rays, limits, false, false, false},
+		{"retry", gputypes.BackendVulkan, bc | rays, limits, true, true, false},
+		{"required", gputypes.BackendVulkan, bc | rays, limits, true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Renderer{requiredFeatures: timestamp, optionalFeatures: rays | bc}
+			if tc.required {
+				r.requiredFeatures |= rays
+			}
+			calls := 0
+			_, err := r.requestDevice(tc.backend, tc.supported|timestamp, tc.limits, func(desc *wgpu.DeviceDescriptor) (*wgpu.Device, error) {
+				calls++
+				want := timestamp | bc
+				if tc.wantRay && calls == 1 {
+					want |= rays
+					if !tc.required && desc.RequiredLimits != limits {
+						t.Fatal("missing adapter limits")
+					}
+				}
+				if desc.RequiredFeatures != want {
+					t.Fatalf("request %d: features = %x, want %x", calls, desc.RequiredFeatures, want)
+				}
+				if tc.reject && calls == 1 {
+					return nil, errTestRenderer
+				}
+				return &wgpu.Device{}, nil
+			})
+			wantCalls := 1
+			if tc.reject && !tc.required {
+				wantCalls++
+			}
+			if calls != wantCalls || (err != nil) != tc.required {
+				t.Fatalf("requests = %d, expected %d, err = %v", calls, wantCalls, err)
+			}
+		})
+	}
+}

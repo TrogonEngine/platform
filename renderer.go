@@ -527,6 +527,30 @@ func (r *Renderer) deviceDescriptor(supported gputypes.Features) *wgpu.DeviceDes
 	return &wgpu.DeviceDescriptor{RequiredFeatures: features}
 }
 
+// A Vulkan driver can advertise ray queries but lack usable acceleration
+// structure limits, or reject the extension chain at device creation.
+// Only downgrade optional requests, preserving all other features.
+func (r *Renderer) requestDevice(backend gputypes.Backend, supported gputypes.Features, limits gputypes.Limits,
+	request func(*wgpu.DeviceDescriptor) (*wgpu.Device, error),
+) (*wgpu.Device, error) {
+	if r.optionalFeatures.Contains(gputypes.FeatureRayQuery) && supported.Contains(gputypes.FeatureRayQuery) &&
+		!r.requiredFeatures.Contains(gputypes.FeatureRayQuery) {
+		if backend == gputypes.BackendVulkan && limits.MaxBlasGeometryCount != 0 &&
+			limits.MaxBlasPrimitiveCount != 0 && limits.MaxTlasInstanceCount != 0 &&
+			limits.MaxAccelerationStructuresPerShaderStage != 0 {
+			desc := r.deviceDescriptor(supported)
+			desc.RequiredLimits = limits
+			dev, err := request(desc)
+			if err == nil {
+				return dev, nil
+			}
+			slogger().Warn("retrying device creation without optional ray queries", "err", err)
+		}
+		supported &^= gputypes.Features(gputypes.FeatureRayQuery)
+	}
+	return request(r.deviceDescriptor(supported))
+}
+
 // initAdapterDevice requests the adapter and creates the logical device.
 // surfaceHint is non-nil only for GLES: it feeds EnumerateAdapters so the
 // backend can return a real adapter backed by a live EGL context.
@@ -545,7 +569,7 @@ func (r *Renderer) initAdapterDevice(surfaceHint *wgpu.Surface) error {
 	r.backendName = "Pure Go (" + info.Backend.String() + ")"
 	r.pixelPresent = info.DeviceType == gputypes.DeviceTypeCPU
 
-	r.device, err = r.adapter.RequestDevice(r.deviceDescriptor(r.adapter.Features()))
+	r.device, err = r.requestDevice(info.Backend, r.adapter.Features(), r.adapter.Limits(), r.adapter.RequestDevice)
 	if err != nil {
 		supported := r.adapter.Features()
 		return fmt.Errorf("%w: request device with features %s (adapter lacks %s; supports %s): %w", ErrNoGPU,
