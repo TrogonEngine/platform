@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refresh rate, through RANDR 1.5 on X11 and `wl_output` on Wayland, and goes fullscreen on a chosen one. Other
   platforms return `ErrDisplayUnsupported`.
 - **`App.KeyLabel`** (Linux). Returns the character the active keyboard layout prints on a key, for key prompts.
+- **Wayland: `App.NewWindow` opens more windows.** Each window is its own `xdg_toplevel` on the app's one connection,
+  with its own size, scale, frame pacing, decorations, cursor shape and close. Pointer, keyboard and touch input go to
+  the window they entered; a window closes while the others stay open, the first one included. Before, `NewWindow`
+  returned an error on Wayland.
 
 - **Key events carry the text of the keyboard layout.** `gpucontext.KeyEvent.LayoutText`, in `App.PollInputEvent` and
   the `EventSource` callbacks, is what the key types with Shift and Caps Lock applied, and Ctrl, Alt and Command
