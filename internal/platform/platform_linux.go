@@ -196,6 +196,10 @@ type x11Platform struct {
 	wakeCh          chan struct{}
 	primaryWindowID WindowID
 
+	// eventCh gets a token from every connection's reader goroutine when
+	// it queues an event (x11.Platform.SetEventNotify).
+	eventCh chan struct{}
+
 	// Secondary windows — each with its own independent X11 connection.
 	secondaries []*secondaryX11Conn
 	secondaryMu sync.RWMutex
@@ -249,6 +253,7 @@ func newPlatformManager() PlatformManager {
 func (p *x11Platform) Init() error {
 	p.inner = x11.NewPlatform()
 	p.wakeCh = make(chan struct{}, 1)
+	p.eventCh = make(chan struct{}, 1)
 	p.menu = newLinuxMenuState()
 	p.menu.attachMainLoop(p.WakeUp)
 	if _, ok := envFontScale(); !ok {
@@ -285,6 +290,7 @@ func (p *x11Platform) CreateWindow(config Config) (PlatformWindow, error) {
 		if err := inner.Init(x11Config); err != nil {
 			return nil, fmt.Errorf("x11: secondary window: %w", err)
 		}
+		inner.SetEventNotify(p.eventCh)
 		id := NewWindowID()
 		sec := &secondaryX11Conn{platform: inner, winID: id}
 		p.secondaryMu.Lock()
@@ -296,6 +302,7 @@ func (p *x11Platform) CreateWindow(config Config) (PlatformWindow, error) {
 	if err := p.inner.Init(x11Config); err != nil {
 		return nil, err
 	}
+	p.inner.SetEventNotify(p.eventCh)
 	id := NewWindowID()
 	p.primaryWindowID = id
 	win := &x11PlatformWindow{platform: p, id: id}
@@ -404,62 +411,46 @@ func (p *x11Platform) PollEvents() Event {
 	return Event{Type: EventNone}
 }
 
-// waitEventsBudget is the total per-loop-turn time WaitEvents spends polling
-// the primary and secondary connections combined, before re-checking wakeCh.
-const waitEventsBudget = 100 * time.Millisecond
-
-// WaitEvents blocks until at least one OS event is available or WakeUp is called.
-// Uses PollEventTimeout on the X11 net.Conn (Go runtime netpoller) with periodic
-// wake channel checks. This avoids the dual-poller race between unix.Poll on a
-// dup'd fd and Go's runtime netpoller on the original net.Conn.
+// WaitEvents blocks until an X11 event is available on the primary or any
+// secondary connection, or WakeUp is called. Each connection's reader
+// goroutine signals eventCh when it queues an event, so one select covers
+// every window and the wake-ups (RequestRedraw, Quit, the frame tick)
+// without polling.
 func (p *x11Platform) WaitEvents() {
-	for {
-		select {
-		case <-p.wakeCh:
-			return
-		default:
-		}
+	select {
+	case <-p.wakeCh:
+		return
+	default:
+	}
+	// Drop a token left by events that were already polled. An event queued
+	// after this either shows in hasPendingEvents or leaves a new token.
+	select {
+	case <-p.eventCh:
+	default:
+	}
+	if p.hasPendingEvents() {
+		return
+	}
+	select {
+	case <-p.wakeCh:
+	case <-p.eventCh:
+	}
+}
 
-		p.secondaryMu.RLock()
-		secs := make([]*secondaryX11Conn, len(p.secondaries))
-		copy(secs, p.secondaries)
-		p.secondaryMu.RUnlock()
-
-		// Split the fixed total budget across the primary plus every secondary
-		// connection, rather than giving the primary a full fixed slice and
-		// each secondary its own fixed slice on top. That keeps the worst-case
-		// added latency per loop turn constant as window count grows, instead
-		// of scaling with N (nothing here consumes/discards events —
-		// PollEventTimeout only reads from the wire and queues).
-		slice := waitEventsBudget / time.Duration(len(secs)+1)
-		if slice < time.Millisecond {
-			slice = time.Millisecond
-		}
-
-		event, err := p.inner.PollEventTimeout(slice)
-		if err != nil {
-			return
-		}
-		if event != nil {
-			if pe := p.inner.HandleEvent(event); pe.Type != x11.EventTypeNone {
-				p.inner.QueueEvent(pe)
-			}
-			return
-		}
-
-		for _, sec := range secs {
-			sevent, serr := sec.platform.PollEventTimeout(slice)
-			if serr != nil {
-				continue
-			}
-			if sevent != nil {
-				if pe := sec.platform.HandleEvent(sevent); pe.Type != x11.EventTypeNone {
-					sec.platform.QueueEvent(pe)
-				}
-				return
-			}
+// hasPendingEvents reports whether PollEvents may return an event without
+// waiting, on the primary connection or any secondary one.
+func (p *x11Platform) hasPendingEvents() bool {
+	if p.inner.HasPendingEvents() {
+		return true
+	}
+	p.secondaryMu.RLock()
+	defer p.secondaryMu.RUnlock()
+	for _, sec := range p.secondaries {
+		if sec.platform.HasPendingEvents() {
+			return true
 		}
 	}
+	return false
 }
 
 // WakeUp unblocks WaitEvents from any goroutine.
