@@ -462,7 +462,7 @@ var defaultHeadlessRuntime = headlessRuntime{
 	},
 }
 
-func newHeadlessRendererWithRuntime(graphicsAPI []types.GraphicsAPI, runtime headlessRuntime) (*Renderer, error) {
+func newHeadlessRendererWithRuntime(graphicsAPI []types.GraphicsAPI, backend headlessRuntime) (*Renderer, error) {
 	api := types.GraphicsAPISoftware
 	if len(graphicsAPI) > 1 {
 		return nil, errors.New("gogpu: NewHeadlessRenderer accepts at most one graphics API")
@@ -479,14 +479,14 @@ func newHeadlessRendererWithRuntime(graphicsAPI []types.GraphicsAPI, runtime hea
 	}
 	r.primary = &RenderTarget{renderer: r}
 
-	if err := runtime.initInstance(r, api); err != nil {
+	if err := backend.initInstance(r, api); err != nil {
 		r.ReleaseInstance()
 		return nil, err
 	}
 	// No surface is configured, so the target takes the renderer's format,
 	// as RenderToImage's offscreen target does.
 	r.primary.format = r.surfaceFormat
-	if err := runtime.initAdapterDevice(r); err != nil {
+	if err := backend.initAdapterDevice(r); err != nil {
 		r.Destroy()
 		r.ReleaseInstance()
 		return nil, err

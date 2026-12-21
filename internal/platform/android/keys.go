@@ -336,7 +336,7 @@ func CharFromKeycode(code, meta int32) rune {
 	shift := meta&MetaShiftOn != 0
 	switch {
 	case code >= KeycodeA && code <= KeycodeZ:
-		r := 'a' + rune(code-KeycodeA)
+		r := 'a' + (code - KeycodeA)
 		if shift != (meta&MetaCapsLockOn != 0) {
 			r -= 'a' - 'A'
 		}
@@ -345,12 +345,12 @@ func CharFromKeycode(code, meta int32) rune {
 		if shift {
 			return rune(")!@#$%^&*("[code-Keycode0])
 		}
-		return '0' + rune(code-Keycode0)
+		return '0' + (code - Keycode0)
 	case code >= KeycodeNumpad0 && code <= KeycodeNumpad9:
 		if meta&MetaNumLockOn == 0 {
 			return 0
 		}
-		return '0' + rune(code-KeycodeNumpad0)
+		return '0' + (code - KeycodeNumpad0)
 	case code == KeycodeNumpadDot:
 		if meta&MetaNumLockOn == 0 {
 			return 0

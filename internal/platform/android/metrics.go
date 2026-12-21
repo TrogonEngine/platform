@@ -57,11 +57,11 @@ func InsetsFromContent(content Rect, physW, physH int, scale float64) Insets {
 	if scale <= 0 {
 		scale = 1
 	}
-	clamp := func(v int32) float64 { return math.Max(float64(v), 0) / scale }
+	clamp := func(v float64) float64 { return math.Max(v, 0) / scale }
 	return Insets{
-		Left:   clamp(content.Left),
-		Top:    clamp(content.Top),
-		Right:  clamp(int32(physW) - content.Right),  //nolint:gosec // window sizes fit in int32
-		Bottom: clamp(int32(physH) - content.Bottom), //nolint:gosec // window sizes fit in int32
+		Left:   clamp(float64(content.Left)),
+		Top:    clamp(float64(content.Top)),
+		Right:  clamp(float64(physW) - float64(content.Right)),
+		Bottom: clamp(float64(physH) - float64(content.Bottom)),
 	}
 }
