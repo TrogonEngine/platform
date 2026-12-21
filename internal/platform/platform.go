@@ -204,6 +204,27 @@ const (
 	EventIMECanceled
 	EventIMEDisabled
 	EventIMEDeleteSurrounding
+
+	// Mobile lifecycle events. Android sends them; desktop platforms never
+	// do.
+
+	// EventSurfaceCreated tells that the window has a native surface again
+	// after an EventSurfaceDestroyed: the GPU surface can be recreated.
+	EventSurfaceCreated
+	// EventSurfaceDestroyed tells that the window's native surface goes
+	// away. The app releases the GPU surface and then calls the window's
+	// SurfaceReleased (see SurfaceReleaser); the OS destroys the native
+	// surface only after that.
+	EventSurfaceDestroyed
+	// EventSuspended tells that the app is no longer visible (Android
+	// onStop): stop rendering and save state.
+	EventSuspended
+	// EventResumed tells that the app is visible again (Android onStart
+	// after a stop).
+	EventResumed
+	// EventLowMemory tells that the system is short of memory (Android
+	// onLowMemory): free caches.
+	EventLowMemory
 )
 
 // PrepareFrameResult contains per-frame surface state from the platform layer.
@@ -457,6 +478,15 @@ type RawMouseMotionController interface {
 	// RawMouseMotionSupported reports whether this window's display server
 	// can deliver raw motion.
 	RawMouseMotionSupported() bool
+}
+
+// SurfaceReleaser is an optional PlatformWindow interface for windows whose
+// native surface can go away while the window lives on (Android). The
+// platform sends EventSurfaceDestroyed and holds the native surface until
+// SurfaceReleased is called: the app calls it once nothing uses the GPU
+// surface any more. Calling it with no destruction pending does nothing.
+type SurfaceReleaser interface {
+	SurfaceReleased()
 }
 
 // DragResult describes how a drag-and-drop operation ended.

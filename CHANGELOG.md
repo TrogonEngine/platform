@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Android backend (arm64, API 29+), first increment.** A NativeActivity app: the library exports
+  `ANativeActivity_onCreate` and starts `main`; the NDK is reached through goffi. The renderer draws on the
+  `ANativeWindow` through `VK_KHR_android_surface`. Multi-touch, mouse, stylus and keys arrive as the usual pointer,
+  scroll and key events; Back is a close request the app can veto. The native window going away and coming back
+  releases and rebuilds the GPU surface; `OnSuspended`, `OnResumed`, `OnSurfaceDestroyed`, `OnSurfaceAvailable` and
+  `OnMemoryWarning` fire. `SetIMEEnabled` shows and hides the soft keyboard, stdout and stderr go to logcat, and the new
+  `PackagedAssets` reads the APK's assets. `examples/android` has an APK recipe. Not tested on a device yet: see
+  `docs/ANDROID.md`.
 - **`App.SetVSync` and `App.VSync`.** Waiting for the display can change while the app runs; the primary window's
   surface takes the new present mode with its next frame.
 - **`App.Monitors` and `App.SetFullscreenOn`** (Linux, Windows, macOS). Lists the connected displays with their

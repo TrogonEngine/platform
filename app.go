@@ -708,6 +708,9 @@ func (a *App) runFrame() {
 	hidden := a.noWindowHasArea()
 
 	switch {
+	case a.lifecycle == AppSuspended:
+		// Mobile background (ADR-026): nothing is visible, nothing ticks.
+		a.manager.WaitEvents()
 	case !continuousRender && !animating && !invalidated:
 		// IDLE: block on OS events (0% CPU, <1ms response)
 		a.manager.WaitEvents()
@@ -722,6 +725,11 @@ func (a *App) runFrame() {
 	// Process all pending platform events.
 	// Events may call RequestRedraw() which sets invalidated for next check.
 	a.processEventsMultiThread()
+	if a.lifecycle == AppSuspended {
+		// Still in the background: no update, no frame.
+		a.deliverLossCallbacks()
+		return
+	}
 
 	// Check if invalidation arrived during event processing
 	// (e.g., resize or UI framework responding to hover/click).
@@ -1231,6 +1239,9 @@ func (a *App) classifyEvent(event *platform.Event, lastResize *platform.Event, s
 		a.RequestRedraw()
 	case platform.EventDragEnter, platform.EventDragMove, platform.EventDragLeave, platform.EventDragDrop:
 		a.dispatchDragEvent(event)
+	case platform.EventSurfaceCreated, platform.EventSurfaceDestroyed,
+		platform.EventSuspended, platform.EventResumed, platform.EventLowMemory:
+		a.handleLifecycleEvent(event)
 	}
 	return lastResize, secondaryResizes
 }
