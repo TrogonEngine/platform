@@ -413,6 +413,22 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 		r.selectCanvasFormat(r.adapter.GetSurfaceCapabilities(r.primary.surface))
 	}
 
+	if cfg.ScRGB {
+		caps := r.adapter.GetSurfaceCapabilities(r.primary.surface)
+		supported := false
+		if caps != nil && cfg.GraphicsAPI == types.GraphicsAPIVulkan {
+			for _, f := range caps.Formats {
+				if f == gputypes.TextureFormatRGBA16Float {
+					supported = true
+					break
+				}
+			}
+		}
+		if !supported {
+			return r, fmt.Errorf("gogpu: Vulkan scRGB surface unavailable")
+		}
+		r.surfaceFormat, r.primary.format = gputypes.TextureFormatRGBA16Float, gputypes.TextureFormatRGBA16Float
+	}
 	// Phase 4: Configure surface dimensions.
 	if err := r.configureSurface(r.primary); err != nil {
 		return r, err

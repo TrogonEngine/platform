@@ -69,6 +69,8 @@ type Config struct {
 	// surface consumers support both BGRA8Unorm and RGBA8Unorm.
 	// Native windows and the default browser configuration keep BGRA8Unorm.
 	PreferCanvasFormat bool
+	// ScRGB requires a Vulkan surface with linear extended sRGB support.
+	ScRGB bool
 
 	// Fullscreen starts in fullscreen mode.
 	Fullscreen bool
