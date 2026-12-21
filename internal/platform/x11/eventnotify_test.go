@@ -5,6 +5,7 @@ package x11
 import (
 	"bufio"
 	"encoding/binary"
+	"slices"
 	"testing"
 	"time"
 )
@@ -102,7 +103,7 @@ func TestReaderLoopGenericEventOwnsData(t *testing.T) {
 	for i := 8; i < 32; i++ {
 		motion[i] = 0xFF
 	}
-	go func() { _, _ = server.Write(append(append(generic, motion...), motion...)) }()
+	go func() { _, _ = server.Write(slices.Concat(generic, motion, motion)) }()
 
 	var got []Event
 	for len(got) < 3 {
