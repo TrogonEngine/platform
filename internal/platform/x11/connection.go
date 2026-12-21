@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,11 +26,18 @@ var (
 	ErrProtocolError    = errors.New("x11: protocol error")
 )
 
-// Connection represents a connection to an X11 server.
+// eventQueue holds the events the reader goroutine has parsed until the
+// consumer pops them. It is a ring that grows without bound, so a pop does
+// not shift the backlog and a steady stream reuses the same slots.
 type eventQueue struct {
 	mu     sync.Mutex
-	events []Event
+	buf    []Event
+	head   int // index of the oldest event
+	count  int
 	signal chan struct{}
+	// notify, if set, also gets a token on every push, so one waiter can
+	// watch several connections at once (see Connection.SetEventNotify).
+	notify chan<- struct{}
 }
 
 func newEventQueue() *eventQueue {
@@ -40,30 +48,76 @@ func newEventQueue() *eventQueue {
 
 func (q *eventQueue) push(e Event) {
 	q.mu.Lock()
-	q.events = append(q.events, e)
+	if q.count == len(q.buf) {
+		buf := make([]Event, max(16, 2*len(q.buf)))
+		for i := range q.count {
+			buf[i] = q.buf[(q.head+i)%len(q.buf)]
+		}
+		q.buf, q.head = buf, 0
+	}
+	q.buf[(q.head+q.count)%len(q.buf)] = e
+	q.count++
+	notify := q.notify
 	q.mu.Unlock()
 	select {
 	case q.signal <- struct{}{}:
 	default:
+	}
+	if notify != nil {
+		select {
+		case notify <- struct{}{}:
+		default:
+		}
 	}
 }
 
 func (q *eventQueue) pop() Event {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if len(q.events) == 0 {
+	if q.count == 0 {
 		return nil
 	}
-	e := q.events[0]
-	q.events[0] = nil
-	q.events = q.events[1:]
-	if len(q.events) > 0 {
+	e := q.buf[q.head]
+	q.buf[q.head] = nil
+	q.head = (q.head + 1) % len(q.buf)
+	q.count--
+	if q.count > 0 {
 		select {
 		case q.signal <- struct{}{}:
 		default:
 		}
 	}
 	return e
+}
+
+// len returns the number of queued events.
+func (q *eventQueue) len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.count
+}
+
+// wakeNotify gives the notify channel a token without queuing an event.
+func (q *eventQueue) wakeNotify() {
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	notify := q.notify
+	q.mu.Unlock()
+	if notify != nil {
+		select {
+		case notify <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// setNotify sets the channel that gets a token on every push.
+func (q *eventQueue) setNotify(ch chan<- struct{}) {
+	q.mu.Lock()
+	q.notify = ch
+	q.mu.Unlock()
 }
 
 // Connection represents a connection to an X11 server.
@@ -303,6 +357,7 @@ func (c *Connection) Close() error {
 	// Waiters in sendRequestWithReply wake on done. Their reply channels are
 	// dropped, not closed: a closed channel would hand them a nil reply.
 	close(c.done)
+	c.eventQ.wakeNotify()
 
 	c.replyMu.Lock()
 	c.pendingReplies = nil
@@ -313,6 +368,29 @@ func (c *Connection) Close() error {
 	}
 
 	return nil
+}
+
+// SetEventNotify makes the connection send a token on ch, without blocking,
+// whenever it queues an event and when it closes. One goroutine can then
+// wait on several connections, and on its own wake-ups, in one select.
+// ch should have a buffer of one: a token that is already there stands for
+// the new one.
+func (c *Connection) SetEventNotify(ch chan<- struct{}) {
+	c.eventQ.setNotify(ch)
+}
+
+// HasPendingEvents reports whether an event is queued, or the connection is
+// closed, so the next PollEvent returns without waiting.
+func (c *Connection) HasPendingEvents() bool {
+	if c.eventQ.len() > 0 {
+		return true
+	}
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // GenerateID generates a new resource ID.
@@ -453,8 +531,12 @@ func (c *Connection) readerLoop() {
 			"errors", demuxedErrors)
 	}()
 
+	// Core events are parsed into their own structs, so their 32 bytes are
+	// read into one reused header. Errors, replies and GenericEvents are
+	// handed out as byte slices and get a buffer of their own.
+	var hdr [32]byte
 	for {
-		buf := make([]byte, 32)
+		buf := hdr[:]
 		if _, err := io.ReadFull(c.reader, buf); err != nil {
 			return
 		}
@@ -465,8 +547,8 @@ func (c *Connection) readerLoop() {
 		case responseType == 0: // Error (type 0)
 			demuxedErrors++
 			seq := c.seqFromHeader(buf)
-			if !c.dispatchReply(seq, buf) {
-				logger().Warn("x11: asynchronous error", "err", c.parseError(buf))
+			if errBuf := slices.Clone(buf); !c.dispatchReply(seq, errBuf) {
+				logger().Warn("x11: asynchronous error", "err", c.parseError(errBuf))
 			}
 
 		case responseType == 1: // Reply (type 1)
@@ -505,24 +587,18 @@ func (c *Connection) readerLoop() {
 	}
 }
 
-// readAdditional reads additional data from the connection based on the length
-// field at offset 4 of the 32-byte header. Returns the extended buffer if
-// additional data was present, or the original buffer otherwise.
-func (c *Connection) readAdditional(buf []byte) ([]byte, error) {
-	d := NewDecoder(c.byteOrder, buf[4:8])
+// readAdditional reads the additional data announced by the length field at
+// offset 4 of the 32-byte header hdr. It returns a new buffer with the header
+// followed by that data, so the result never aliases hdr.
+func (c *Connection) readAdditional(hdr []byte) ([]byte, error) {
+	d := NewDecoder(c.byteOrder, hdr[4:8])
 	additionalLen, _ := d.Uint32()
-	if additionalLen == 0 {
-		return buf, nil
-	}
 
-	additional := make([]byte, additionalLen*4)
-	if _, err := io.ReadFull(c.reader, additional); err != nil {
+	combined := make([]byte, 32+int(additionalLen)*4)
+	copy(combined, hdr[:32])
+	if _, err := io.ReadFull(c.reader, combined[32:]); err != nil {
 		return nil, err
 	}
-
-	combined := make([]byte, 0, 32+len(additional))
-	combined = append(combined, buf...)
-	combined = append(combined, additional...)
 	return combined, nil
 }
 

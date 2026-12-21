@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **X11: wake-ups waited up to 100 ms.** `RequestRedraw` from another goroutine, `Quit` and the frame tick were only
+  seen between 100 ms polls of the connection, and secondary windows were polled one after another. Every connection
+  now signals the event loop as it reads an event, so one wait covers all windows and the wake-ups.
+- **The render-thread hop cost 9 µs and five allocations per call.** It read the goroutine ID from a stack trace on
+  every call and made a channel and three closures. It takes about 4 µs and allocates nothing now.
+- **X11: the connection reader allocated two to three buffers per event** and its queue shifted on every pop. Core
+  events reuse one header buffer, XI2 events get a single one, and the queue is a ring.
 - **X11: a held key looked like it was let go and pressed again at every repeat** on servers without detectable
   auto-repeat. The releases between the repeats are left out now, as they are everywhere else.
 - **macOS: a Command shortcut typed its letter while the input method was enabled.**
