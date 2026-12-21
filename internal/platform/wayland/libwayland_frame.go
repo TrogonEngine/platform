@@ -138,6 +138,9 @@ func frameCallbackDoneCb(data, callback, callbackData uintptr) {
 // Follows the winit pattern (state.rs:273-282): only send frame() if
 // current state is None or Received (never double-request).
 func (h *LibwaylandHandle) RequestFrameCallback() bool {
+	if h.surface == 0 {
+		return false // the window was destroyed
+	}
 	// Fast path: already requested — no-op (idempotent, winit pattern).
 	state := atomic.LoadInt32(&h.frameCallbackState)
 	if state == FrameCallbackRequested {
@@ -146,8 +149,8 @@ func (h *LibwaylandHandle) RequestFrameCallback() bool {
 
 	initFrameCallbackIface()
 
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 
 	// Double-check under lock (another thread may have raced).
 	state = atomic.LoadInt32(&h.frameCallbackState)
@@ -209,8 +212,8 @@ func (h *LibwaylandHandle) CancelFrameCallback() {
 	if h == nil {
 		return
 	}
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 
 	if callback := h.detachFrameCallback(); callback != 0 {
 		h.proxyDestroy(callback)

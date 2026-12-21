@@ -496,9 +496,18 @@ func (h *LibwaylandHandle) setupDecorations(decorName, decorVersion uint32) {
 		return
 	}
 	h.decorManager = decorMgr
+	h.createToplevelDecoration()
+}
 
+// createToplevelDecoration asks the bound decoration manager for server-side
+// decorations of h's xdg_toplevel. A window opened with NewToplevel calls it
+// with its connection's manager.
+func (h *LibwaylandHandle) createToplevelDecoration() {
+	if h.decorManager == 0 || h.xdgToplevel == 0 {
+		return
+	}
 	// get_toplevel_decoration: opcode 1, signature "no" (new_id + object)
-	decoration, err := h.marshalConstructorObj(decorMgr, 1, unsafe.Pointer(&xdg.toplevelDecor), h.xdgToplevel)
+	decoration, err := h.marshalConstructorObj(h.decorManager, 1, unsafe.Pointer(&xdg.toplevelDecor), h.xdgToplevel)
 	if err != nil {
 		return
 	}
@@ -607,8 +616,8 @@ func (h *LibwaylandHandle) RequestContentSize(width, height int) {
 	}
 	// Serialize with the render thread's WSI calls on the same wl_display
 	// (ADR-041), as DispatchCSDEvents does.
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 	h.setRequestedContentSize(width, height)
 	if h.csdActive {
 		h.ResizeCSD(width, height)

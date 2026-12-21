@@ -35,9 +35,22 @@ const wlMethodDestroy = "destroy"
 // Callbacks are safe here because wl_display_roundtrip is called from Go — the
 // callback fires on the same Go-managed thread (G is already loaded).
 type LibwaylandHandle struct {
-	lib     unsafe.Pointer // libwayland-client.so.0
-	display uintptr        // wl_display* from wl_display_connect
-	surface uintptr        // wl_surface* for Vulkan
+	// libwlCalls holds the loaded library, its function and interface
+	// symbols and the prepared call interfaces: the same for every handle on
+	// one connection, so a window's handle copies its connection's.
+	libwlCalls
+
+	// parent is the connection's handle for a window opened with
+	// NewToplevel, nil for the connection's own (first) window.
+	parent *LibwaylandHandle
+
+	// childMu guards children: the windows opened with NewToplevel on this
+	// connection, by wl_surface, for routing input by surface.
+	childMu  sync.Mutex
+	children map[uintptr]*LibwaylandHandle
+
+	display uintptr // wl_display* from wl_display_connect
+	surface uintptr // wl_surface* for Vulkan
 
 	// Intermediate objects (kept for cleanup)
 	registry uintptr // wl_registry* proxy
@@ -78,30 +91,6 @@ type LibwaylandHandle struct {
 	viewportDestH      int32
 	scaleMu            sync.Mutex
 	fractionalScale    float64
-
-	// Function symbols
-	fnDisplayConnect   unsafe.Pointer
-	fnDisplayDisconn   unsafe.Pointer
-	fnDisplayFlush     unsafe.Pointer
-	fnProxyMarshal     unsafe.Pointer // wl_proxy_marshal_array_constructor
-	fnProxyMarshalV    unsafe.Pointer // wl_proxy_marshal_array_constructor_versioned
-	fnProxyDestroy     unsafe.Pointer
-	fnAddListener      unsafe.Pointer // wl_proxy_add_listener
-	fnRoundtrip        unsafe.Pointer // wl_display_roundtrip
-	fnDispatchPend     unsafe.Pointer // wl_display_dispatch_pending
-	fnPrepareRead      unsafe.Pointer // wl_display_prepare_read
-	fnReadEvents       unsafe.Pointer // wl_display_read_events
-	fnCancelRead       unsafe.Pointer // wl_display_cancel_read
-	fnGetFD            unsafe.Pointer // wl_display_get_fd
-	fnCreateQueue      unsafe.Pointer // wl_display_create_queue
-	fnDispatchQueueP   unsafe.Pointer // wl_display_dispatch_queue_pending
-	fnProxySetQueue    unsafe.Pointer // wl_proxy_set_queue
-	fnMarshalArray     unsafe.Pointer // wl_proxy_marshal_array (no new_id)
-	fnCreateWrapper    unsafe.Pointer // wl_proxy_create_wrapper
-	fnWrapperDestroy   unsafe.Pointer // wl_proxy_wrapper_destroy
-	fnPrepareReadQueue unsafe.Pointer // wl_display_prepare_read_queue
-	fnDestroyQueue     unsafe.Pointer // wl_event_queue_destroy
-	fnRoundtripQueue   unsafe.Pointer // wl_display_roundtrip_queue
 
 	// displayMu serializes wl_display access between the main thread (event dispatch)
 	// and the render thread (Vulkan WSI present/acquire). libwayland docs state that
@@ -245,6 +234,37 @@ type LibwaylandHandle struct {
 	lastButtonSerial uint32     // serial from last wl_pointer.button press (for start_drag)
 	dragMu           sync.Mutex // protects lastButtonSerial
 
+}
+
+// libwlCalls is the part of a LibwaylandHandle that does not change after
+// the library is loaded: symbols and prepared call interfaces.
+type libwlCalls struct {
+	lib unsafe.Pointer // libwayland-client.so.0
+
+	// Function symbols
+	fnDisplayConnect   unsafe.Pointer
+	fnDisplayDisconn   unsafe.Pointer
+	fnDisplayFlush     unsafe.Pointer
+	fnProxyMarshal     unsafe.Pointer // wl_proxy_marshal_array_constructor
+	fnProxyMarshalV    unsafe.Pointer // wl_proxy_marshal_array_constructor_versioned
+	fnProxyDestroy     unsafe.Pointer
+	fnAddListener      unsafe.Pointer // wl_proxy_add_listener
+	fnRoundtrip        unsafe.Pointer // wl_display_roundtrip
+	fnDispatchPend     unsafe.Pointer // wl_display_dispatch_pending
+	fnPrepareRead      unsafe.Pointer // wl_display_prepare_read
+	fnReadEvents       unsafe.Pointer // wl_display_read_events
+	fnCancelRead       unsafe.Pointer // wl_display_cancel_read
+	fnGetFD            unsafe.Pointer // wl_display_get_fd
+	fnCreateQueue      unsafe.Pointer // wl_display_create_queue
+	fnDispatchQueueP   unsafe.Pointer // wl_display_dispatch_queue_pending
+	fnProxySetQueue    unsafe.Pointer // wl_proxy_set_queue
+	fnMarshalArray     unsafe.Pointer // wl_proxy_marshal_array (no new_id)
+	fnCreateWrapper    unsafe.Pointer // wl_proxy_create_wrapper
+	fnWrapperDestroy   unsafe.Pointer // wl_proxy_wrapper_destroy
+	fnPrepareReadQueue unsafe.Pointer // wl_display_prepare_read_queue
+	fnDestroyQueue     unsafe.Pointer // wl_event_queue_destroy
+	fnRoundtripQueue   unsafe.Pointer // wl_display_roundtrip_queue
+
 	// Data symbols (interface descriptors — pointers to static C structs)
 	registryInterface      unsafe.Pointer // &wl_registry_interface
 	outputInterface        unsafe.Pointer // &wl_output_interface
@@ -295,10 +315,10 @@ func (h *LibwaylandHandle) Surface() uintptr { return h.surface }
 // wl_surface_attach / wl_surface_commit / wl_display_flush. Without this lock,
 // the main thread's DispatchDefaultQueue can race with Vulkan WSI calls,
 // corrupting libwayland internal state (ADR-041 Phase 2).
-func (h *LibwaylandHandle) DisplayLock() { h.displayMu.Lock() }
+func (h *LibwaylandHandle) DisplayLock() { h.displayMutex().Lock() }
 
 // DisplayUnlock releases the wl_display mutex.
-func (h *LibwaylandHandle) DisplayUnlock() { h.displayMu.Unlock() }
+func (h *LibwaylandHandle) DisplayUnlock() { h.displayMutex().Unlock() }
 
 // OpenLibwayland loads libwayland-client.so.0 and creates Vulkan-ready C pointers.
 // compositorName/Version and xdgWmBaseName/Version come from the pure Go Wayland
@@ -436,12 +456,20 @@ func (h *LibwaylandHandle) Close() {
 		return
 	}
 
+	if h.parent != nil {
+		h.closeToplevel()
+		return
+	}
+
 	h.CancelFrameCallback()
 
 	// Remove from per-proxy callback maps before destroying proxies.
 	h.unregisterLayerSurface()
 	h.UnregisterXdgProxies()
 	h.UnregisterToplevel()
+
+	// The windows opened with NewToplevel go before the connection's objects.
+	h.closeChildren()
 
 	for global, output := range h.outputs {
 		h.proxyDestroy(output)
@@ -510,25 +538,11 @@ func (h *LibwaylandHandle) Close() {
 		h.decorManager = 0
 	}
 
-	if h.viewport != 0 {
-		h.marshalVoid(h.viewport, 0) // wp_viewport::destroy (opcode 0)
-		h.proxyDestroy(h.viewport)
-		h.viewport = 0
-		h.viewportDestW = 0
-		h.viewportDestH = 0
-	}
+	h.destroySurfaceScale()
 	if h.viewporter != 0 {
 		h.marshalVoid(h.viewporter, 0) // wp_viewporter::destroy (opcode 0)
 		h.proxyDestroy(h.viewporter)
 		h.viewporter = 0
-	}
-	if h.fractionalScaleObj != 0 {
-		h.marshalVoid(h.fractionalScaleObj, 0) // wp_fractional_scale_v1::destroy (opcode 0)
-		fractionalHandlesMu.Lock()
-		delete(fractionalHandles, h.fractionalScaleObj)
-		fractionalHandlesMu.Unlock()
-		h.proxyDestroy(h.fractionalScaleObj)
-		h.fractionalScaleObj = 0
 	}
 	if h.fractionalScaleMgr != 0 {
 		h.marshalVoid(h.fractionalScaleMgr, 0) // wp_fractional_scale_manager_v1::destroy (opcode 0)

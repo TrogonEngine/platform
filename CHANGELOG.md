@@ -29,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Windows: drag enter, move and leave.** Files dragged over a window report `OnDragEnter`, `OnDragMove` and
   `OnDragLeave` with their paths through an OLE drop target; `WM_DROPFILES` stays as the fallback where OLE fails.
 - **`App.KeyLabel`** (Linux). Returns the character the active keyboard layout prints on a key, for key prompts.
+- **Wayland: `App.NewWindow` opens more windows.** Each window is its own `xdg_toplevel` on the app's one connection,
+  with its own size, scale, frame pacing, decorations, cursor shape and close. Pointer, keyboard and touch input go to
+  the window they entered; a window closes while the others stay open, the first one included. Before, `NewWindow`
+  returned an error on Wayland.
+- **Gamepads** (`Config.WithGamepads`). Pads are read in the W3C standard layout: `App.Gamepads` (also
+  `Input().Gamepads()`) for polling, with just-pressed edges, stick and axis dead-zone helpers and button labels per
+  family; `App.PollGamepadEvent` and `App.OnGamepad` for connects, disconnects, buttons and coalesced axis motion,
+  delivered with the window's events on the main thread. IDs are never reused; `GamepadInfo` gives name, SDL GUID,
+  USB IDs and family. `App.SetGamepadRumble` drives both motors. Linux reads evdev without cgo, follows hot-plug through
+  inotify, never opens keyboards or mice, prefers Steam Input's virtual pad and maps pads through a mapping database
+  in SDL's format (`App.AddGamepadMappings`); Windows reads XInput; the browser reads the Gamepad API. macOS finds no
+  pads yet.
 
 - **Key events carry the text of the keyboard layout.** `gpucontext.KeyEvent.LayoutText`, in `App.PollInputEvent` and
   the `EventSource` callbacks, is what the key types with Shift and Caps Lock applied, and Ctrl, Alt and Command
@@ -37,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **X11: wake-ups waited up to 100 ms.** `RequestRedraw` from another goroutine, `Quit` and the frame tick were only
+  seen between 100 ms polls of the connection, and secondary windows were polled one after another. Every connection
+  now signals the event loop as it reads an event, so one wait covers all windows and the wake-ups.
+- **The render-thread hop cost 9 µs and five allocations per call.** It read the goroutine ID from a stack trace on
+  every call and made a channel and three closures. It takes about 4 µs and allocates nothing now.
+- **X11: the connection reader allocated two to three buffers per event** and its queue shifted on every pop. Core
+  events reuse one header buffer, XI2 events get a single one, and the queue is a ring.
 - **X11: a held key looked like it was let go and pressed again at every repeat** on servers without detectable
   auto-repeat. The releases between the repeats are left out now, as they are everywhere else.
 - **macOS: a Command shortcut typed its letter while the input method was enabled.**

@@ -176,6 +176,13 @@ type Config struct {
 	// Icon is the window icon displayed in taskbars and window decorations.
 	// On X11: set via _NET_WM_ICON. On Windows/macOS: no-op (icons come from app resources).
 	Icon image.Image
+
+	// Gamepads makes the app find and read gamepads: evdev on Linux, XInput
+	// on Windows, the Gamepad API in a browser (none on macOS yet). Their
+	// state is in App.Gamepads and their events come from PollGamepadEvent
+	// and OnGamepad. Off by default, so an app that does not use pads never
+	// opens an input device.
+	Gamepads bool
 }
 
 // DefaultConfig returns a sensible default configuration.
@@ -557,6 +564,12 @@ const (
 	// TabbingDisallowed explicitly prevents the window from being grouped into tabs.
 	TabbingDisallowed TabbingMode = 2
 )
+
+// WithGamepads sets whether the app reads gamepads. See Config.Gamepads.
+func (c Config) WithGamepads(enabled bool) Config {
+	c.Gamepads = enabled
+	return c
+}
 
 // WithStartHidden sets whether the primary window is created without being
 // shown. See Config.StartHidden for what each platform does.
