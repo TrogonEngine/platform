@@ -1,0 +1,50 @@
+# Authored, not captured: written by hand from the kernel source named below,
+# in the format of /proc/bus/input/devices. Replace with a real capture when
+# the hardware is here.
+# Source: drivers/input/misc/uinput.c with the IDs and layout Steam Input gives its
+# virtual pad, next to the physical pads of xbox.txt and dualsense.txt
+
+I: Bus=0003 Vendor=045e Product=02ea Version=0408
+N: Name="Microsoft Xbox One S pad"
+P: Phys=usb-0000:00:14.0-1/input0
+S: Sysfs=/devices/fixture/input/input5
+U: Uniq=
+H: Handlers=event5
+B: PROP=0
+B: EV=20000b
+B: KEY=7cdb000000000000 0 0 0 0
+B: ABS=3003f
+
+I: Bus=0003 Vendor=054c Product=0ce6 Version=8111
+N: Name="Sony Interactive Entertainment DualSense Wireless Controller"
+P: Phys=usb-0000:00:14.0-2/input3
+S: Sysfs=/devices/fixture/input/input6
+U: Uniq=
+H: Handlers=event6
+B: PROP=0
+B: EV=20000b
+B: KEY=7fdb000000000000 0 0 0 0
+B: ABS=3003f
+
+I: Bus=0003 Vendor=1234 Product=0003 Version=0110
+N: Name="Optical Mouse"
+P: Phys=usb-0000:00:14.0-3/input0
+S: Sysfs=/devices/fixture/input/input3
+U: Uniq=
+H: Handlers=event3
+B: PROP=0
+B: EV=17
+B: KEY=1f0000 0 0 0 0
+B: REL=903
+
+I: Bus=0003 Vendor=28de Product=11ff Version=0001
+N: Name="Microsoft X-Box 360 pad 0"
+P: Phys=
+S: Sysfs=/devices/fixture/input/input20
+U: Uniq=
+H: Handlers=event20
+B: PROP=0
+B: EV=20000b
+B: KEY=7cdb000000000000 0 0 0 0
+B: ABS=3003f
+

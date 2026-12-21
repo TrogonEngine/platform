@@ -1,0 +1,18 @@
+# Authored, not captured: written by hand from the kernel source named below,
+# in the format of /proc/bus/input/devices. Replace with a real capture when
+# the hardware is here.
+# Source: drivers/input/joystick/xpad.c (xpad_btn, xpad_abs, and the
+# effects ff-memless declares for xpad_init_ff)
+
+I: Bus=0003 Vendor=045e Product=02ea Version=0408
+N: Name="Microsoft Xbox One S pad"
+P: Phys=usb-0000:00:14.0-1/input0
+S: Sysfs=/devices/fixture/input/input5
+U: Uniq=
+H: Handlers=event5
+B: PROP=0
+B: EV=20000b
+B: KEY=7cdb000000000000 0 0 0 0
+B: ABS=3003f
+B: FF=107030000 0
+
