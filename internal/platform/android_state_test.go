@@ -70,8 +70,8 @@ func drain(s *androidState) []Event {
 
 func eventTypes(evs []Event) []EventType {
 	out := make([]EventType, len(evs))
-	for i, ev := range evs {
-		out[i] = ev.Type
+	for i := range evs {
+		out[i] = evs[i].Type
 	}
 	return out
 }
