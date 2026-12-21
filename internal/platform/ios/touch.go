@@ -65,9 +65,8 @@ func (t *TouchTracker) Active() int { return len(t.ids) }
 // ID returns the pointer ID of a touch in contact, 0 when it is unknown.
 func (t *TouchTracker) ID(handle uintptr) int { return t.ids[handle] }
 
-// Translate converts the touches of one touchesBegan/Moved/Ended/Cancelled
-// call. Touches UIKit reports without a began are ignored, as are
-// stationary ones.
+// Translate converts a batch of UIKit touch events. It ignores stationary
+// touches and events without a matching start.
 func (t *TouchTracker) Translate(touches []Touch) []gpucontext.PointerEvent {
 	var out []gpucontext.PointerEvent
 	for i := range touches {

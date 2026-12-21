@@ -54,7 +54,8 @@ func TestGeometryRotation(t *testing.T) {
 	if w, h := landscape.PhysicalSize(); w != 2556 || h != 1179 {
 		t.Errorf("landscape physical %dx%d", w, h)
 	}
-	if ch := portrait.Compare(portrait); ch.Resized || ch.Rescaled || ch.Reoriented {
+	unchanged := Geometry{W: 393, H: 852, Scale: 3}
+	if ch := unchanged.Compare(portrait); ch.Resized || ch.Rescaled || ch.Reoriented {
 		t.Errorf("no change: %+v", ch)
 	}
 	// The first layout (from nothing) is a resize, not a rotation.
