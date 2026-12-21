@@ -11,9 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`App.SetVSync` and `App.VSync`.** Waiting for the display can change while the app runs; the primary window's
   surface takes the new present mode with its next frame.
-- **`App.Monitors` and `App.SetFullscreenOn`** (Linux). Lists the connected displays with their position, size and
-  refresh rate, through RANDR 1.5 on X11 and `wl_output` on Wayland, and goes fullscreen on a chosen one. Other
-  platforms return `ErrDisplayUnsupported`.
+- **`App.Monitors` and `App.SetFullscreenOn`** (Linux, Windows, macOS). Lists the connected displays with their
+  position, size and refresh rate, through RANDR 1.5 on X11, `wl_output` on Wayland, `EnumDisplayMonitors` on Windows
+  and `NSScreen` on macOS, and goes fullscreen on a chosen one. Other platforms return `ErrDisplayUnsupported`.
+- **X11: input methods through XIM.** ibus, fcitx and the other frameworks compose text in X11 windows: the
+  composition and commit events and the `gpucontext.IMEController` calls work as on Wayland, with the caret area
+  placing the candidate window. XIM has no content type or surrounding text. The client is pure Go, over the
+  window's own X connection, and connects on the first `SetIMEEnabled(true)`.
+- **Windows: drag enter, move and leave.** Files dragged over a window report `OnDragEnter`, `OnDragMove` and
+  `OnDragLeave` with their paths through an OLE drop target; `WM_DROPFILES` stays as the fallback where OLE fails.
 - **`App.KeyLabel`** (Linux). Returns the character the active keyboard layout prints on a key, for key prompts.
 - **Gamepads** (`Config.WithGamepads`). Pads are read in the W3C standard layout: `App.Gamepads` (also
   `Input().Gamepads()`) for polling, with just-pressed edges, stick and axis dead-zone helpers and button labels per
