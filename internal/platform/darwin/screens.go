@@ -142,7 +142,7 @@ func screenWithDisplay(displayID uint32) ID {
 			continue
 		}
 		number := desc.SendPtr(screenSels.objectForKey, key.ID().Ptr())
-		if !number.IsNil() && uint32(number.GetUint64(screenSels.unsignedIntegerValue)) == displayID {
+		if !number.IsNil() && number.GetUint64(screenSels.unsignedIntegerValue) == uint64(displayID) {
 			return s
 		}
 	}

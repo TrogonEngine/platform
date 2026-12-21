@@ -211,7 +211,8 @@ func (t *ximTransport) start() error {
 }
 
 func ximAtomNames() []string {
-	names := []string{"_XIM_XCONNECT", "_XIM_PROTOCOL", "_XIM_MOREDATA"}
+	names := make([]string, 0, 3+ximPropertyAtoms)
+	names = append(names, "_XIM_XCONNECT", "_XIM_PROTOCOL", "_XIM_MOREDATA")
 	for i := range ximPropertyAtoms {
 		names = append(names, ximPropertyName(i))
 	}
@@ -358,7 +359,8 @@ func (t *ximTransport) handleClientMessage(e *ClientMessageEvent) bool {
 	case e.Type == t.moredata && e.Format == 8:
 		t.recv = append(t.recv, e.Data[:]...)
 	case e.Type == t.protocol && e.Format == 8:
-		data := append(t.recv, e.Data[:]...)
+		t.recv = append(t.recv, e.Data[:]...)
+		data := t.recv
 		t.recv = nil
 		t.deliver(data)
 	case e.Type == t.protocol && e.Format == 32:
