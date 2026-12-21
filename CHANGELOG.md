@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Windows: drag enter, move and leave.** Files dragged over a window report `OnDragEnter`, `OnDragMove` and
   `OnDragLeave` with their paths through an OLE drop target; `WM_DROPFILES` stays as the fallback where OLE fails.
 - **`App.KeyLabel`** (Linux). Returns the character the active keyboard layout prints on a key, for key prompts.
+- **Wayland: `App.NewWindow` opens more windows.** Each window is its own `xdg_toplevel` on the app's one connection,
+  with its own size, scale, frame pacing, decorations, cursor shape and close. Pointer, keyboard and touch input go to
+  the window they entered; a window closes while the others stay open, the first one included. Before, `NewWindow`
+  returned an error on Wayland.
 - **Gamepads** (`Config.WithGamepads`). Pads are read in the W3C standard layout: `App.Gamepads` (also
   `Input().Gamepads()`) for polling, with just-pressed edges, stick and axis dead-zone helpers and button labels per
   family; `App.PollGamepadEvent` and `App.OnGamepad` for connects, disconnects, buttons and coalesced axis motion,

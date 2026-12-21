@@ -106,7 +106,34 @@ func (h *LibwaylandHandle) SetupFractionalScale(scaleName, scaleVersion, viewpor
 	}
 	h.fractionalScaleMgr = scaleMgr
 
-	scaleObj, err := h.marshalConstructorObj(scaleMgr, 1, unsafe.Pointer(&fractionalIfaces.scale), h.surface)
+	if viewporterVersion > 1 {
+		viewporterVersion = 1
+	}
+	viewporter, err := h.registryBind(viewporterName, unsafe.Pointer(&fractionalIfaces.viewporter), viewporterVersion)
+	if err != nil {
+		return fmt.Errorf("wayland: bind viewporter: %w", err)
+	}
+	h.viewporter = viewporter
+
+	if err := h.createSurfaceScale(); err != nil {
+		return err
+	}
+	if err := h.flush(); err != nil {
+		return err
+	}
+	return h.roundtrip()
+}
+
+// createSurfaceScale creates the surface's wp_fractional_scale_v1, whose
+// preferred_scale events reach fractionalPreferredScaleCb, and its wp_viewport,
+// from the bound manager and viewporter. A window opened with NewToplevel
+// calls it for its own surface.
+func (h *LibwaylandHandle) createSurfaceScale() error {
+	if h.fractionalScaleMgr == 0 || h.viewporter == 0 || h.surface == 0 {
+		return nil
+	}
+	initFractionalScaleInterfaces()
+	scaleObj, err := h.marshalConstructorObj(h.fractionalScaleMgr, 1, unsafe.Pointer(&fractionalIfaces.scale), h.surface)
 	if err != nil {
 		return fmt.Errorf("wayland: create fractional scale: %w", err)
 	}
@@ -118,24 +145,32 @@ func (h *LibwaylandHandle) SetupFractionalScale(scaleName, scaleVersion, viewpor
 	fractionalHandles[scaleObj] = h
 	fractionalHandlesMu.Unlock()
 
-	if viewporterVersion > 1 {
-		viewporterVersion = 1
-	}
-	viewporter, err := h.registryBind(viewporterName, unsafe.Pointer(&fractionalIfaces.viewporter), viewporterVersion)
-	if err != nil {
-		return fmt.Errorf("wayland: bind viewporter: %w", err)
-	}
-	h.viewporter = viewporter
-	viewport, err := h.marshalConstructorObj(viewporter, 1, unsafe.Pointer(&fractionalIfaces.viewport), h.surface)
+	viewport, err := h.marshalConstructorObj(h.viewporter, 1, unsafe.Pointer(&fractionalIfaces.viewport), h.surface)
 	if err != nil {
 		return fmt.Errorf("wayland: create viewport: %w", err)
 	}
 	h.viewport = viewport
+	return nil
+}
 
-	if err := h.flush(); err != nil {
-		return err
+// destroySurfaceScale destroys the surface's wp_viewport and
+// wp_fractional_scale_v1, keeping the manager and the viewporter.
+func (h *LibwaylandHandle) destroySurfaceScale() {
+	if h.viewport != 0 {
+		h.marshalVoid(h.viewport, 0) // wp_viewport::destroy (opcode 0)
+		h.proxyDestroy(h.viewport)
+		h.viewport = 0
+		h.viewportDestW = 0
+		h.viewportDestH = 0
 	}
-	return h.roundtrip()
+	if h.fractionalScaleObj != 0 {
+		h.marshalVoid(h.fractionalScaleObj, 0) // wp_fractional_scale_v1::destroy (opcode 0)
+		fractionalHandlesMu.Lock()
+		delete(fractionalHandles, h.fractionalScaleObj)
+		fractionalHandlesMu.Unlock()
+		h.proxyDestroy(h.fractionalScaleObj)
+		h.fractionalScaleObj = 0
+	}
 }
 
 func (h *LibwaylandHandle) FractionalScale() float64 {
