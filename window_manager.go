@@ -375,7 +375,7 @@ func (a *App) NewWindow(config Config) (*Window, error) {
 	var surfaceErr error
 	if err := a.renderLoop.RunOnRenderThreadVoid(func() {
 		displayHandle, windowHandle := platWindow.GetHandle()
-		surface, surfaceErr = a.renderer.instance.CreateSurface(displayHandle, windowHandle)
+		surface, surfaceErr = newSurfaceFromHandles(a.renderer.instance, displayHandle, windowHandle)
 	}); err != nil {
 		surfaceErr = err
 	}

@@ -205,8 +205,8 @@ const (
 	EventIMEDisabled
 	EventIMEDeleteSurrounding
 
-	// Mobile lifecycle events. Android sends them; desktop platforms never
-	// do.
+	// Mobile lifecycle events. Android and iOS send them; desktop
+	// platforms never do.
 
 	// EventSurfaceCreated tells that the window has a native surface again
 	// after an EventSurfaceDestroyed: the GPU surface can be recreated.
@@ -217,13 +217,14 @@ const (
 	// surface only after that.
 	EventSurfaceDestroyed
 	// EventSuspended tells that the app is no longer visible (Android
-	// onStop): stop rendering and save state.
+	// onStop) or no longer active (iOS applicationWillResignActive): stop
+	// the game clock and save state.
 	EventSuspended
 	// EventResumed tells that the app is visible again (Android onStart
-	// after a stop).
+	// after a stop) or active again (iOS applicationDidBecomeActive).
 	EventResumed
 	// EventLowMemory tells that the system is short of memory (Android
-	// onLowMemory): free caches.
+	// onLowMemory, iOS applicationDidReceiveMemoryWarning): free caches.
 	EventLowMemory
 )
 
@@ -481,12 +482,27 @@ type RawMouseMotionController interface {
 }
 
 // SurfaceReleaser is an optional PlatformWindow interface for windows whose
-// native surface can go away while the window lives on (Android). The
+// native surface can go away while the window lives on (Android, and iOS
+// in the background). The
 // platform sends EventSurfaceDestroyed and holds the native surface until
 // SurfaceReleased is called: the app calls it once nothing uses the GPU
 // surface any more. Calling it with no destruction pending does nothing.
 type SurfaceReleaser interface {
 	SurfaceReleased()
+}
+
+// SafeAreaInsets is the space, in logical DIP, that system UI takes from
+// each edge of a window: status and navigation bars, display cutouts, the
+// home indicator and the on-screen keyboard.
+type SafeAreaInsets struct {
+	Top, Left, Bottom, Right float64
+}
+
+// SafeAreaReporter is an optional PlatformWindow interface for windows that
+// system UI can cover (Android, iOS). A change of the insets arrives as an
+// EventExpose. Windows that don't implement it have no insets.
+type SafeAreaReporter interface {
+	SafeAreaInsets() SafeAreaInsets
 }
 
 // DragResult describes how a drag-and-drop operation ended.

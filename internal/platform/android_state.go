@@ -6,7 +6,6 @@ import (
 
 	"github.com/gogpu/gpucontext"
 	"github.com/trogonengine/platform/internal/platform/android"
-	"github.com/trogonengine/platform/internal/platform/eventqueue"
 )
 
 // The Android backend's state machine and event queue. This file has no
@@ -58,17 +57,14 @@ type androidState struct {
 	winID   WindowID
 	winLive bool
 
-	// ackPending is set while a destroyed native window waits for the app
-	// to release its GPU surface; ack receives that release.
-	ackPending bool
-	ack        chan struct{}
-	ackTimeout time.Duration
+	// A destroyed native window waits for the app to release its GPU
+	// surface; ackPending is guarded by mu.
+	surfaceHandoff
 
 	// changed wakes CreateWindow waiting for the first native window.
 	changed *sync.Cond
 
-	events *eventqueue.Queue[Event]
-	wake   chan struct{}
+	mobileQueue
 
 	finishing bool          // the app asked the activity to finish
 	destroyed chan struct{} // closed by onDestroy while finishing
@@ -82,12 +78,10 @@ const surfaceAckTimeout = 3 * time.Second
 
 func newAndroidState(native androidNative) *androidState {
 	s := &androidState{
-		native:     native,
-		events:     eventqueue.New[Event](0),
-		wake:       make(chan struct{}, 1),
-		ack:        make(chan struct{}, 1),
-		ackTimeout: surfaceAckTimeout,
-		density:    android.DensityMedium,
+		native:         native,
+		mobileQueue:    newMobileQueue(),
+		surfaceHandoff: newSurfaceHandoff(surfaceAckTimeout),
+		density:        android.DensityMedium,
 	}
 	s.changed = sync.NewCond(&s.mu)
 	return s
@@ -95,19 +89,6 @@ func newAndroidState(native androidNative) *androidState {
 
 // scale returns the scale factor. Caller holds mu.
 func (s *androidState) scale() float64 { return android.ScaleFromDensity(s.density) }
-
-// push queues an event for the app and wakes its loop.
-func (s *androidState) push(ev Event) {
-	s.events.Push(ev)
-	s.wakeUp()
-}
-
-func (s *androidState) wakeUp() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-}
 
 // resizeEvent builds an EventResize for the current window size. Caller
 // holds mu.
@@ -194,12 +175,7 @@ func (s *androidState) applySignal(sig android.Signal) (wait bool) {
 	case android.SigSurfaceDestroyed:
 		s.readWindowSize()
 		if s.winLive {
-			// Drop an acknowledgement left over from a timed-out wait.
-			select {
-			case <-s.ack:
-			default:
-			}
-			s.ackPending = true
+			s.begin()
 			wait = true
 		}
 		s.push(Event{Type: EventSurfaceDestroyed, WindowID: id})
@@ -233,29 +209,12 @@ func (s *androidState) applySignal(sig android.Signal) (wait bool) {
 // waitSurfaceRelease blocks the activity callback until the app released
 // the GPU surface, or ackTimeout passed.
 func (s *androidState) waitSurfaceRelease() {
-	select {
-	case <-s.ack:
-	case <-time.After(s.ackTimeout):
-		s.native.logError("android: the app did not release its GPU surface in time; letting the native window go")
-	}
-	s.mu.Lock()
-	s.ackPending = false
-	s.mu.Unlock()
+	s.wait(&s.mu, s.native.logError,
+		"android: the app did not release its GPU surface in time; letting the native window go")
 }
 
 // releaseSurface acknowledges a pending native window destruction.
-func (s *androidState) releaseSurface() {
-	s.mu.Lock()
-	pending := s.ackPending
-	s.ackPending = false
-	s.mu.Unlock()
-	if pending {
-		select {
-		case s.ack <- struct{}{}:
-		default:
-		}
-	}
-}
+func (s *androidState) releaseSurface() { s.release(&s.mu) }
 
 // windowGone tells that the app is done with its window: a later native
 // window destruction needs no acknowledgement, and one pending is released.
@@ -293,23 +252,6 @@ func (s *androidState) waitDestroyed(d time.Duration) {
 	case <-ch:
 	case <-time.After(d):
 	}
-}
-
-// pollEvent returns the next queued event, EventNone when there is none.
-func (s *androidState) pollEvent() Event {
-	ev, ok := s.events.Pop()
-	if !ok {
-		return Event{Type: EventNone}
-	}
-	return ev
-}
-
-// waitEvents blocks until an event is queued or WakeUp is called.
-func (s *androidState) waitEvents() {
-	if s.events.Len() > 0 {
-		return
-	}
-	<-s.wake
 }
 
 // keyInput queues the events of a key event and reports whether the app
