@@ -604,7 +604,7 @@ func featureNames(set gputypes.Features) string {
 // Does not configure dimensions — call configureSurface after device is ready.
 func (r *Renderer) createSurface(ws *RenderTarget) error {
 	displayHandle, windowHandle := ws.platWindow.GetHandle()
-	surface, err := r.instance.CreateSurface(displayHandle, windowHandle)
+	surface, err := newSurfaceFromHandles(r.instance, displayHandle, windowHandle)
 	if err != nil {
 		return fmt.Errorf("gogpu: failed to create surface: %w", err)
 	}

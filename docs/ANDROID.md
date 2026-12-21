@@ -89,30 +89,17 @@ arm64-v8a`). Step 1 is untested: there was no NDK.
   so soft-keyboard text beyond ASCII, composition and `ACTION_MULTIPLE`
   characters need a Java side (GameActivity's GameTextInput, or a small
   InputConnection through JNI).
-- Clipboard (in-process only), immersive mode, safe-area insets as public API
-  (the window computes them), font scale (`Configuration.fontScale` is Java
-  only), vibration, orientation lock at run time: all through JNI.
+- Clipboard (in-process only), immersive mode, font scale
+  (`Configuration.fontScale` is Java only), vibration, orientation lock at
+  run time: all through JNI. Safe-area insets are public as
+  `Window.SafeArea` (from the content rectangle).
 - Saved instance state (`onSaveInstanceState` returns none).
 - Gamepads (`AInputEvent` joystick axes and buttons go to the system now).
 - Audio: the `sound` package has no AAudio backend.
 - History samples of a move (`AMotionEvent_getHistorical*`) are not read.
 - Packaging in the SDK: `trogon`'s `packaging/desktop.py` knows desktops only.
 
-## What iOS will need
+## iOS
 
-Not implemented; what the same design needs there:
-
-- goffi on `ios/arm64`: the darwin/arm64 code is close, but goffi marks iOS
-  "TODO: support ios" and Go requires cgo for iOS executables, so the entry
-  is a cgo `main` (or a c-archive linked by Xcode) as on Android.
-- UIKit through the Objective-C runtime (`objc_msgSend` via goffi, as the
-  macOS backend does with AppKit): a `UIApplicationDelegate` and a
-  `UIViewController` whose view is backed by a `CAMetalLayer`.
-- The renderer: the Metal HAL takes a `CAMetalLayer`, as on macOS.
-- Lifecycle: `sceneDidEnterBackground` / `willEnterForeground` map to the
-  same `EventSuspended` / `EventResumed`; the layer stays, so no surface loss
-  in the usual case.
-- Touch from `touchesBegan/Moved/Ended/Cancelled` through the same pointer
-  translation shape; safe area from `safeAreaInsets`.
-- Packaging: an `.app` bundle with `Info.plist`, code signing and a
-  provisioning profile, which needs Xcode on macOS.
+The iOS backend shares this design (the lifecycle events, the surface
+handover, the event queue, the safe area): see [IOS.md](IOS.md).

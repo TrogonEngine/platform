@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OnMemoryWarning` fire. `SetIMEEnabled` shows and hides the soft keyboard, stdout and stderr go to logcat, and the new
   `PackagedAssets` reads the APK's assets. `examples/android` has an APK recipe. Not tested on a device yet: see
   `docs/ANDROID.md`.
+- **iOS backend (arm64), first increment.** A UIKit app started from a two-line Objective-C `main` that calls the
+  exported `TrogonMain`; the app is built with `-buildmode=c-archive`, and UIKit is reached through the Objective-C
+  runtime with goffi, sharing the macOS backend's helpers. A full-screen `UIWindow` holds a `CAMetalLayer`-backed view
+  that the Metal renderer draws on, paced by `CADisplayLink`. Multi-touch (stable pointer IDs), Apple Pencil and iPad
+  pointers arrive as pointer events; rotation and split view as resizes. Leaving the active state fires `OnSuspended`,
+  coming back `OnResumed`; the background releases the GPU surface and the foreground rebuilds it. `SetIMEEnabled`
+  shows the on-screen keyboard, whose text arrives through `UIKeyInput`; the clipboard is `UIPasteboard`;
+  `PackagedAssets` reads the bundle's `assets/`. Not built with Xcode or run on a device yet: see `docs/IOS.md`.
+- **`Window.SafeArea`.** The space the status bar, notch, home indicator, navigation bars and on-screen keyboard take
+  from each edge on iOS and Android; zero on the desktop.
 - **`App.SetVSync` and `App.VSync`.** Waiting for the display can change while the app runs; the primary window's
   surface takes the new present mode with its next frame.
 - **`App.Monitors` and `App.SetFullscreenOn`** (Linux). Lists the connected displays with their position, size and

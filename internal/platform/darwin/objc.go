@@ -38,7 +38,7 @@ type objcRuntime struct {
 	// Library handles
 	libobjc        unsafe.Pointer
 	foundation     unsafe.Pointer
-	appKit         unsafe.Pointer
+	appKit         unsafe.Pointer // UIKit on iOS
 	quartzCore     unsafe.Pointer
 	coreFoundation unsafe.Pointer
 
@@ -136,8 +136,8 @@ func loadRuntime() error {
 		return errors.Join(ErrLibraryNotLoaded, err)
 	}
 
-	// Load AppKit framework
-	objcRT.appKit, err = ffi.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+	// Load the UI framework: AppKit on macOS, UIKit on iOS (uiFrameworkPath).
+	objcRT.appKit, err = ffi.LoadLibrary(uiFrameworkPath)
 	if err != nil {
 		return errors.Join(ErrLibraryNotLoaded, err)
 	}

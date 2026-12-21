@@ -226,12 +226,16 @@ func (w *androidWindow) PrepareFrame() PrepareFrameResult {
 }
 
 // SafeAreaInsets returns the space, in logical DIP, that system bars,
-// cutouts and the soft keyboard take from each edge of the window.
-func (w *androidWindow) SafeAreaInsets() android.Insets {
+// cutouts and the soft keyboard take from each edge of the window
+// (SafeAreaReporter).
+func (w *androidWindow) SafeAreaInsets() SafeAreaInsets {
 	w.s.mu.Lock()
 	defer w.s.mu.Unlock()
-	return android.InsetsFromContent(w.s.content, w.s.physW, w.s.physH, w.s.scale())
+	in := android.InsetsFromContent(w.s.content, w.s.physW, w.s.physH, w.s.scale())
+	return SafeAreaInsets{Top: in.Top, Left: in.Left, Bottom: in.Bottom, Right: in.Right}
 }
+
+var _ SafeAreaReporter = (*androidWindow)(nil)
 
 func (w *androidWindow) InSizeMove() bool { return false }
 
