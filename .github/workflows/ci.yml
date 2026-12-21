@@ -17,6 +17,7 @@ env:
   GOTOOLCHAIN: local
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -171,13 +172,8 @@ jobs:
   # already prove. The two separate macOS legs requested the same label, yet the
   # stable one was cancelled with zero steps five times in a row while its
   # oldstable sibling was served every time; one job means one queue entry.
-  #
-  # Paused since 2026-12-15: GitHub has too few macOS machines, and most jobs
-  # ended without getting one. To turn it on again, delete the `if` below and
-  # put test-macos back into the needs of the `required` job.
   test-macos:
     name: Test - macos-26 - Go stable
-    if: false
     runs-on: macos-26
 
     steps:
@@ -192,6 +188,12 @@ jobs:
 
     - name: Download dependencies
       run: go mod download
+
+    - name: Verify modules and build on macOS
+      run: |
+        go mod verify
+        go build ./...
+        go build ./examples/...
 
     - name: Run tests (stable)
       shell: bash
@@ -460,7 +462,7 @@ jobs:
   required:
     name: Required checks
     if: always()
-    needs: [build, test, test-minimum, golden-tests, lint, lint-targets, formatting, deps]
+    needs: [build, test, test-macos, test-minimum, golden-tests, lint, lint-targets, formatting, deps]
     runs-on: ubuntu-latest
 
     steps:
