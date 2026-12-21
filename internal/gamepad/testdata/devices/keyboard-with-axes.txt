@@ -1,0 +1,39 @@
+# Authored, not captured: written by hand from the kernel source named below,
+# in the format of /proc/bus/input/devices. Replace with a real capture when
+# the hardware is here.
+# Source: drivers/hid/hid-input.c: a composite keyboard whose consumer and vendor
+# collections declare a volume axis, X and Y, and 16 buttons it never sends
+
+I: Bus=0003 Vendor=1234 Product=0001 Version=0111
+N: Name="Example Keyboard"
+P: Phys=usb-0000:00:14.0-4/input0
+S: Sysfs=/devices/fixture/input/input11
+U: Uniq=
+H: Handlers=event11
+B: PROP=0
+B: EV=120013
+B: KEY=ffffffff03efffff fffffffffffffffe
+
+I: Bus=0003 Vendor=1234 Product=0001 Version=0111
+N: Name="Example Keyboard Consumer Control"
+P: Phys=usb-0000:00:14.0-4/input1
+S: Sysfs=/devices/fixture/input/input12
+U: Uniq=
+H: Handlers=event12
+B: PROP=0
+B: EV=1f
+B: KEY=10000 0 0 0 0 3800000000 e000000000000 0
+B: REL=40
+B: ABS=100000000
+
+I: Bus=0003 Vendor=1234 Product=0002 Version=0111
+N: Name="Example Keyboard with a pad collection"
+P: Phys=usb-0000:00:14.0-5/input0
+S: Sysfs=/devices/fixture/input/input13
+U: Uniq=
+H: Handlers=event13
+B: PROP=0
+B: EV=12001b
+B: KEY=ffff000000000000 0 0 ffffffff03efffff fffffffffffffffe
+B: ABS=100000027
+

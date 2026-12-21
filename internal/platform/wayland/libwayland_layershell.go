@@ -417,8 +417,8 @@ func (h *LibwaylandHandle) SetKeyboardInteractivity(mode uint32) error {
 	if h.layerSurface == 0 {
 		return fmt.Errorf("wayland: not a layer surface")
 	}
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 
 	if mode == KeyboardInteractivityOnDemand && h.layerShellVersion < 4 {
 		slog.Warn("wayland: on_demand keyboard interactivity needs zwlr_layer_shell_v1 v4; using none")
@@ -441,8 +441,8 @@ func (h *LibwaylandHandle) SetInputRegion(interactive bool) error {
 	if h.surface == 0 {
 		return fmt.Errorf("wayland: no surface")
 	}
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 
 	var region uintptr
 	if !interactive {

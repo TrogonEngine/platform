@@ -24,8 +24,12 @@ import (
 // Set by the platform layer (platform_linux.go) after LibwaylandHandle is created.
 type InputCallbacks struct {
 	// Pointer events on main surface
-	OnPointerEnter  func(serial uint32, x, y float64)
-	OnPointerLeave  func(serial uint32)
+	// OnPointerEnter and OnPointerLeave name the wl_surface of the window
+	// the pointer entered or left (one OwnsSurface answers true for). The
+	// motion, button and axis events that follow are for that window. The
+	// surface of a leave is 0 when the window was destroyed.
+	OnPointerEnter  func(serial uint32, surface uintptr, x, y float64)
+	OnPointerLeave  func(serial uint32, surface uintptr)
 	OnPointerMotion func(timeMs uint32, x, y float64)
 	OnPointerButton func(serial, timeMs, button, state uint32)
 	OnPointerAxis   func(timeMs, axis uint32, value float64)
@@ -38,15 +42,18 @@ type InputCallbacks struct {
 	// Keyboard events
 	// OnKeyboardKeymap's fd is valid only during the call: it is closed
 	// afterwards, so map or read it before returning.
-	OnKeyboardKeymap    func(format uint32, fd int, size uint32)
-	OnKeyboardEnter     func(serial uint32, keys []uint32)
-	OnKeyboardLeave     func(serial uint32)
+	OnKeyboardKeymap func(format uint32, fd int, size uint32)
+	// OnKeyboardEnter and OnKeyboardLeave name the wl_surface of the window
+	// that got or lost the keyboard focus, as the pointer's do.
+	OnKeyboardEnter     func(serial uint32, surface uintptr, keys []uint32)
+	OnKeyboardLeave     func(serial uint32, surface uintptr)
 	OnKeyboardKey       func(serial, timeMs, key, state uint32)
 	OnKeyboardModifiers func(serial, modsDepressed, modsLatched, modsLocked, group uint32)
 	OnKeyboardRepeat    func(rate, delay int32)
 
-	// Touch events
-	OnTouchDown   func(serial, timeMs uint32, id int32, x, y float64)
+	// Touch events. OnTouchDown names the wl_surface touched; the motion and
+	// up of that touch point are for the same window.
+	OnTouchDown   func(serial, timeMs uint32, surface uintptr, id int32, x, y float64)
 	OnTouchUp     func(serial, timeMs uint32, id int32)
 	OnTouchMotion func(timeMs uint32, id int32, x, y float64)
 	OnTouchCancel func()
@@ -190,8 +197,8 @@ func (h *LibwaylandHandle) SetupToplevelListeners() error {
 // Holds displayMu for the duration of all wl_display operations to prevent races
 // with the render thread's Vulkan WSI calls (ADR-041 Phase 2).
 func (h *LibwaylandHandle) DispatchDefaultQueue() error {
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 
 	if err := h.flushWithRetry(); err != nil {
 		return err
@@ -247,7 +254,8 @@ func (h *LibwaylandHandle) GetDisplayFD() int {
 var inputCallbackHandle *LibwaylandHandle
 
 // SetAsInputHandler sets this handle as the active input callback target.
-// Call for the one window's handle: Wayland opens one window.
+// Call for the connection's handle: the seat is the connection's, and its
+// events name the surface of the window they are for (OwnsSurface).
 func (h *LibwaylandHandle) SetAsInputHandler() {
 	inputCallbackHandle = h
 }
@@ -323,8 +331,8 @@ func inputPointerEnterCb(data, pointer, serial, surface, sxFixed, syFixed uintpt
 	if h == nil || h.inputCallbacks == nil {
 		return
 	}
-	// Only handle events for main surface
-	if surface != h.surface {
+	// Only the windows' own surfaces: not the CSD subsurfaces.
+	if !h.OwnsSurface(surface) {
 		return
 	}
 	// Track enter serial — needed for wl_pointer.set_cursor (cursor hide/show)
@@ -332,7 +340,7 @@ func inputPointerEnterCb(data, pointer, serial, surface, sxFixed, syFixed uintpt
 	x := float64(int32(sxFixed)) / 256.0
 	y := float64(int32(syFixed)) / 256.0
 	if h.inputCallbacks.OnPointerEnter != nil {
-		h.inputCallbacks.OnPointerEnter(uint32(serial), x, y)
+		h.inputCallbacks.OnPointerEnter(uint32(serial), surface, x, y)
 	}
 }
 
@@ -342,11 +350,12 @@ func inputPointerLeaveCb(data, pointer, serial, surface uintptr) {
 	if h == nil || h.inputCallbacks == nil {
 		return
 	}
-	if surface != h.surface {
+	// A destroyed window's surface arrives as 0 (NULL): the pointer left it.
+	if surface != 0 && !h.OwnsSurface(surface) {
 		return
 	}
 	if h.inputCallbacks.OnPointerLeave != nil {
-		h.inputCallbacks.OnPointerLeave(uint32(serial))
+		h.inputCallbacks.OnPointerLeave(uint32(serial), surface)
 	}
 }
 
@@ -458,12 +467,12 @@ func inputKeyboardEnterCb(data, keyboard, serial, surface, keys uintptr) {
 	if h.inputCallbacks == nil {
 		return
 	}
-	// Only handle events for our main surface
-	if surface != h.surface {
+	// Only handle events for our windows' surfaces
+	if !h.OwnsSurface(surface) {
 		return
 	}
 	if h.inputCallbacks.OnKeyboardEnter != nil {
-		h.inputCallbacks.OnKeyboardEnter(uint32(serial), nil)
+		h.inputCallbacks.OnKeyboardEnter(uint32(serial), surface, nil)
 	}
 }
 
@@ -474,7 +483,7 @@ func inputKeyboardLeaveCb(data, keyboard, serial, surface uintptr) {
 		return
 	}
 	if h.inputCallbacks.OnKeyboardLeave != nil {
-		h.inputCallbacks.OnKeyboardLeave(uint32(serial))
+		h.inputCallbacks.OnKeyboardLeave(uint32(serial), surface)
 	}
 }
 
@@ -544,13 +553,13 @@ func inputTouchDownCb(data, touch, serial, time, surface, id, xFixed, yFixed uin
 	if h.inputCallbacks == nil {
 		return
 	}
-	if surface != h.surface {
+	if !h.OwnsSurface(surface) {
 		return
 	}
 	x := float64(int32(xFixed)) / 256.0
 	y := float64(int32(yFixed)) / 256.0
 	if h.inputCallbacks.OnTouchDown != nil {
-		h.inputCallbacks.OnTouchDown(uint32(serial), uint32(time), int32(id), x, y)
+		h.inputCallbacks.OnTouchDown(uint32(serial), uint32(time), surface, int32(id), x, y)
 	}
 }
 

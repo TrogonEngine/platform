@@ -1,0 +1,28 @@
+# Authored, not captured: written by hand from the kernel source named below,
+# in the format of /proc/bus/input/devices. Replace with a real capture when
+# the hardware is here.
+# Source: drivers/hid/hid-input.c: a pad with two HID collections that both look like
+# a pad, on one physical path
+
+I: Bus=0003 Vendor=1234 Product=0004 Version=0100
+N: Name="Example Pad"
+P: Phys=usb-0000:00:14.0-6/input0
+S: Sysfs=/devices/fixture/input/input14
+U: Uniq=
+H: Handlers=event14
+B: PROP=0
+B: EV=b
+B: KEY=3000000000000 0 0 0 0
+B: ABS=3
+
+I: Bus=0003 Vendor=1234 Product=0004 Version=0100
+N: Name="Example Pad"
+P: Phys=usb-0000:00:14.0-6/input0
+S: Sysfs=/devices/fixture/input/input15
+U: Uniq=
+H: Handlers=event15
+B: PROP=0
+B: EV=b
+B: KEY=7fff000000000000 0 0 0 0
+B: ABS=30627
+

@@ -355,8 +355,8 @@ func (wm *WindowManager) getByPlatformID(pid platform.WindowID) *Window {
 //
 // The primary window (created by Run) is always available via PrimaryWindow().
 //
-// Wayland opens one window: there NewWindow returns an error and opens
-// nothing while the primary window is open.
+// On Wayland every window is an xdg_toplevel on the primary window's
+// connection and shares its seat; a layer-shell app opens no second window.
 func (a *App) NewWindow(config Config) (*Window, error) {
 	if a.manager == nil || a.renderer == nil {
 		return nil, fmt.Errorf("%w: NewWindow called before Run()", ErrNotInitialized)

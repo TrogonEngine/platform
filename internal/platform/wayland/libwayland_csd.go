@@ -237,8 +237,8 @@ func (h *LibwaylandHandle) DispatchCSDEvents() error {
 	// Hold displayMu to serialize CSD wl_display operations (flush, dispatch_queue_pending)
 	// with the render thread's Vulkan/GLES/Software WSI calls. Without this lock, CSD flush()
 	// races with any backend's internal wl_display_flush — causing SIGSEGV (ADR-041, #292).
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 	if err := h.flushWithRetry(); err != nil {
 		return fmt.Errorf("csd dispatch: flush failed: %w", err)
 	}
@@ -939,6 +939,12 @@ func (h *LibwaylandHandle) destroyCSD() {
 	}
 	h.csdActive = false
 
+	// The CSD pointer's cursor shape device lives on the CSD queue too.
+	if h.csdCursorShapeDevice != 0 {
+		h.marshalVoid(h.csdCursorShapeDevice, 0) // wp_cursor_shape_device_v1::destroy
+		h.proxyDestroy(h.csdCursorShapeDevice)
+		h.csdCursorShapeDevice = 0
+	}
 	h.proxyDestroy(h.csdPointer)
 	h.csdPointer = 0
 	h.csdPointerSurface = 0

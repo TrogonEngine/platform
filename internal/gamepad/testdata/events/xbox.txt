@@ -1,0 +1,35 @@
+# Authored, not captured: written by hand in the output format of evtest(1),
+# for the pad of devices/xbox.txt (xpad: sticks -32768 to 32767, triggers 0
+# to 1023, one hat). Replace with a real capture when the hardware is here.
+# The test checks the state after each report; "want" lines say it, as the
+# buttons that are down and the axes LX LY RX RY LT RT.
+Event: time 1766000000.000100, type 1 (EV_KEY), code 304 (BTN_SOUTH), value 1
+Event: time 1766000000.000100, -------------- SYN_REPORT ------------
+want: 0 / 0 0 0 0 0 0
+Event: time 1766000000.004100, type 1 (EV_KEY), code 304 (BTN_SOUTH), value 0
+Event: time 1766000000.004100, -------------- SYN_REPORT ------------
+want: - / 0 0 0 0 0 0
+Event: time 1766000000.012000, type 3 (EV_ABS), code 0 (ABS_X), value 32767
+Event: time 1766000000.012000, type 3 (EV_ABS), code 1 (ABS_Y), value -32768
+Event: time 1766000000.012000, -------------- SYN_REPORT ------------
+want: - / 1 -1 0 0 0 0
+Event: time 1766000000.016000, type 3 (EV_ABS), code 0 (ABS_X), value 0
+Event: time 1766000000.016000, type 3 (EV_ABS), code 1 (ABS_Y), value 0
+Event: time 1766000000.016000, type 3 (EV_ABS), code 5 (ABS_RZ), value 1023
+Event: time 1766000000.016000, -------------- SYN_REPORT ------------
+want: 7 / 0 0 0 0 0 1
+Event: time 1766000000.020000, type 3 (EV_ABS), code 5 (ABS_RZ), value 256
+Event: time 1766000000.020000, -------------- SYN_REPORT ------------
+want: 7 / 0 0 0 0 0 0.25
+Event: time 1766000000.024000, type 3 (EV_ABS), code 5 (ABS_RZ), value 0
+Event: time 1766000000.024000, type 3 (EV_ABS), code 17 (ABS_HAT0Y), value -1
+Event: time 1766000000.024000, type 1 (EV_KEY), code 307 (BTN_NORTH), value 1
+Event: time 1766000000.024000, -------------- SYN_REPORT ------------
+want: 2 12 / 0 0 0 0 0 0
+Event: time 1766000000.028000, >>>>>>>>>>>>>> SYN_DROPPED <<<<<<<<<<<<
+Event: time 1766000000.030000, type 1 (EV_KEY), code 307 (BTN_NORTH), value 0
+Event: time 1766000000.030000, -------------- SYN_REPORT ------------
+want: - / 0 0 0 0 0 0
+Event: time 1766000000.040000, type 1 (EV_KEY), code 316 (BTN_MODE), value 1
+Event: time 1766000000.040000, -------------- SYN_REPORT ------------
+want: 16 / 0 0 0 0 0 0
