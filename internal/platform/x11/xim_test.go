@@ -38,9 +38,9 @@ func (f *fakeXIMIO) take() []ximMessage {
 }
 
 func majors(msgs []ximMessage) []uint8 {
-	out := []uint8{}
-	for _, m := range msgs {
-		out = append(out, m.major)
+	out := make([]uint8, len(msgs))
+	for i, m := range msgs {
+		out[i] = m.major
 	}
 	return out
 }

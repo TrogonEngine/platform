@@ -37,7 +37,9 @@ func TestDropTargetThroughDoDragDrop(t *testing.T) {
 		t.Skip("RegisterDragDrop failed")
 	}
 	w.Show()
-	for p.PollEvents().Type != EventNone {
+	// Drain the window creation events before simulating a drag.
+	for e := p.PollEvents(); e.Type != EventNone; {
+		e = p.PollEvents()
 	}
 	dragEvents(p)
 
