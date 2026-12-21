@@ -1,0 +1,16 @@
+# Authored, not captured: written by hand from the kernel source named below,
+# in the format of /proc/bus/input/devices. Replace with a real capture when
+# the hardware is here.
+# Source: drivers/hid/hid-input.c: a joystick application collection
+
+I: Bus=0003 Vendor=1234 Product=0005 Version=0100
+N: Name="Example Flight Stick"
+P: Phys=usb-0000:00:14.0-7/input0
+S: Sysfs=/devices/fixture/input/input16
+U: Uniq=
+H: Handlers=event16
+B: PROP=0
+B: EV=b
+B: KEY=fff00000000 0 0 0 0
+B: ABS=30063
+

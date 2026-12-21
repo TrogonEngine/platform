@@ -8,7 +8,7 @@ package input
 type State struct {
 	keyboard KeyboardState
 	mouse    MouseState
-	// Gamepads will be added later
+	gamepads GamepadsState
 }
 
 // New creates a new input state.
@@ -22,7 +22,9 @@ func New() *State {
 // Reset clears the pressed keys, modifiers and mouse buttons, and their frame
 // history. Call it when input continuity ends — the window loses focus — so a
 // key or button held through the transition does not stay pressed after its
-// release event was delivered to another window.
+// release event was delivered to another window. Gamepads are left alone:
+// the platform reads them from the device, which reports their releases
+// whatever window has the focus.
 // Thread-safe.
 func (s *State) Reset() {
 	s.keyboard.Reset()
@@ -36,6 +38,7 @@ func (s *State) Update() {
 	// Use the thread-safe UpdateFrame methods
 	s.keyboard.UpdateFrame()
 	s.mouse.UpdateFrame()
+	s.gamepads.UpdateFrame()
 }
 
 // Keyboard returns the keyboard state.
@@ -46,4 +49,10 @@ func (s *State) Keyboard() *KeyboardState {
 // Mouse returns the mouse state.
 func (s *State) Mouse() *MouseState {
 	return &s.mouse
+}
+
+// Gamepads returns the state of the connected gamepads. Pads are found and
+// read only when the app enables them (Config.WithGamepads).
+func (s *State) Gamepads() *GamepadsState {
+	return &s.gamepads
 }
