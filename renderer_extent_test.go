@@ -1,6 +1,7 @@
 package gogpu
 
 import (
+	"errors"
 	"testing"
 
 	wgpu "github.com/trogonengine/gpu"
@@ -29,7 +30,7 @@ func TestRenderTargetConfiguredExtent(t *testing.T) {
 			t.Fatalf("got %dx%d, expected %v", ws.width, ws.height, size)
 		}
 	}
-	if err := ws.configureExtent(testExtentSurface{err: wgpu.ErrSurfaceZeroArea}, nil, cfg); err != wgpu.ErrSurfaceZeroArea || ws.width != 160 || ws.height != 128 {
+	if err := ws.configureExtent(testExtentSurface{err: wgpu.ErrSurfaceZeroArea}, nil, cfg); !errors.Is(err, wgpu.ErrSurfaceZeroArea) || ws.width != 160 || ws.height != 128 {
 		t.Fatal("failed configuration changed previous extent", err, ws.width, ws.height)
 	}
 }
