@@ -112,6 +112,19 @@ func registerWindowDelegateClass() (Class, error) {
 	)
 	ClassAddMethod(cls, selectors.windowDidEndLiveResize, didEndLiveResizeIMP, "v@:@")
 
+	// windowDidExitFullScreen: finishes a FullScreenOn that left fullscreen
+	// on another screen first.
+	didExitFullScreenIMP := ffi.NewCallback(
+		func(self, sel, notification uintptr) uintptr {
+			if win := getWindowFromDelegate(ID(self)); win != nil {
+				win.didExitFullScreen()
+			}
+			return 0
+		},
+	)
+	initScreenSelectors()
+	ClassAddMethod(cls, screenSels.windowDidExitFull, didExitFullScreenIMP, "v@:@")
+
 	RegisterClassPair(cls)
 	return cls, nil
 }

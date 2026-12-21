@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -406,12 +407,30 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 		return r, err
 	}
 
+	// All windows share pipelines. Select once before the first configure,
+	// even when a zero-sized canvas postpones surface configuration.
+	if runtime.GOOS == "js" && cfg.PreferCanvasFormat {
+		r.selectCanvasFormat(r.adapter.GetSurfaceCapabilities(r.primary.surface))
+	}
+
 	// Phase 4: Configure surface dimensions.
 	if err := r.configureSurface(r.primary); err != nil {
 		return r, err
 	}
 
 	return r, nil
+}
+
+// The browser adapter lists navigator.gpu.getPreferredCanvasFormat first.
+// Retain the original format for missing or unexpected capabilities.
+func (r *Renderer) selectCanvasFormat(caps *wgpu.SurfaceCapabilities) {
+	if caps == nil || len(caps.Formats) == 0 {
+		return
+	}
+	switch f := caps.Formats[0]; f {
+	case gputypes.TextureFormatBGRA8Unorm, gputypes.TextureFormatRGBA8Unorm:
+		r.surfaceFormat, r.primary.format = f, f
+	}
 }
 
 // NewHeadlessRenderer creates a renderer that does not require a native window
@@ -508,6 +527,30 @@ func (r *Renderer) deviceDescriptor(supported gputypes.Features) *wgpu.DeviceDes
 	return &wgpu.DeviceDescriptor{RequiredFeatures: features}
 }
 
+// A Vulkan driver can advertise ray queries but lack usable acceleration
+// structure limits, or reject the extension chain at device creation.
+// Only downgrade optional requests, preserving all other features.
+func (r *Renderer) requestDevice(backend gputypes.Backend, supported gputypes.Features, limits gputypes.Limits,
+	request func(*wgpu.DeviceDescriptor) (*wgpu.Device, error),
+) (*wgpu.Device, error) {
+	if r.optionalFeatures.Contains(gputypes.FeatureRayQuery) && supported.Contains(gputypes.FeatureRayQuery) &&
+		!r.requiredFeatures.Contains(gputypes.FeatureRayQuery) {
+		if backend == gputypes.BackendVulkan && limits.MaxBlasGeometryCount != 0 &&
+			limits.MaxBlasPrimitiveCount != 0 && limits.MaxTlasInstanceCount != 0 &&
+			limits.MaxAccelerationStructuresPerShaderStage != 0 {
+			desc := r.deviceDescriptor(supported)
+			desc.RequiredLimits = limits
+			dev, err := request(desc)
+			if err == nil {
+				return dev, nil
+			}
+			slogger().Warn("retrying device creation without optional ray queries", "err", err)
+		}
+		supported &^= gputypes.Features(gputypes.FeatureRayQuery)
+	}
+	return request(r.deviceDescriptor(supported))
+}
+
 // initAdapterDevice requests the adapter and creates the logical device.
 // surfaceHint is non-nil only for GLES: it feeds EnumerateAdapters so the
 // backend can return a real adapter backed by a live EGL context.
@@ -526,7 +569,7 @@ func (r *Renderer) initAdapterDevice(surfaceHint *wgpu.Surface) error {
 	r.backendName = "Pure Go (" + info.Backend.String() + ")"
 	r.pixelPresent = info.DeviceType == gputypes.DeviceTypeCPU
 
-	r.device, err = r.adapter.RequestDevice(r.deviceDescriptor(r.adapter.Features()))
+	r.device, err = r.requestDevice(info.Backend, r.adapter.Features(), r.adapter.Limits(), r.adapter.RequestDevice)
 	if err != nil {
 		supported := r.adapter.Features()
 		return fmt.Errorf("%w: request device with features %s (adapter lacks %s; supports %s): %w", ErrNoGPU,
@@ -598,7 +641,7 @@ func (ws *RenderTarget) configure(device *wgpu.Device, adapter *wgpu.Adapter) er
 	presentMode := resolvePresentMode(caps, ws.vsync)
 	alphaMode := resolveAlphaMode(caps, ws.transparent)
 
-	return ws.surface.Configure(device, &wgpu.SurfaceConfiguration{
+	return ws.configureExtent(ws.surface, device, &wgpu.SurfaceConfiguration{
 		Format:      ws.format,
 		Usage:       gputypes.TextureUsageRenderAttachment,
 		Width:       ws.width,
@@ -606,6 +649,25 @@ func (ws *RenderTarget) configure(device *wgpu.Device, adapter *wgpu.Adapter) er
 		AlphaMode:   alphaMode,
 		PresentMode: presentMode,
 	})
+}
+
+// configureExtent publishes the dimensions of the images the GPU will
+// actually lend us. X11 can change the compositor extent before the resize
+// event arrives. Using the old dimensions for MSAA here can create a
+// framebuffer larger than its resolve attachment.
+func (ws *RenderTarget) configureExtent(surface interface {
+	Configure(*wgpu.Device, *wgpu.SurfaceConfiguration) error
+	ActualExtent() (uint32, uint32)
+}, device *wgpu.Device, cfg *wgpu.SurfaceConfiguration) error {
+	if err := surface.Configure(device, cfg); err != nil {
+		return err
+	}
+	w, h := surface.ActualExtent()
+	if w == 0 || h == 0 {
+		w, h = cfg.Width, cfg.Height
+	}
+	ws.width, ws.height = w, h
+	return nil
 }
 
 // setVSync switches the present mode of a surface, between frames on the
@@ -840,9 +902,14 @@ func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu
 		result := platWin.PrepareFrame()
 		if result.PhysicalWidth > 0 && result.PhysicalHeight > 0 &&
 			(result.PhysicalWidth != ws.width || result.PhysicalHeight != ws.height) {
+			oldWidth, oldHeight := ws.width, ws.height
 			ws.width = result.PhysicalWidth
 			ws.height = result.PhysicalHeight
-			_ = ws.configure(device, adapter)
+			if err := configureRenderTargetFn(ws, device, adapter); err != nil {
+				ws.width, ws.height = oldWidth, oldHeight
+				ws.reconfigureFailed(err)
+				return false
+			}
 		}
 	}
 

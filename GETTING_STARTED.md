@@ -1,8 +1,6 @@
-# Trogon Platform
+# Open a desktop window
 
-Desktop windows, input and frame presentation for Trogon, in Go without cgo. [gpu](https://github.com/TrogonEngine/gpu) does the rendering and compute.
-
-[Documentation](https://trogonengine.github.io/docs/platform/) · [All modules](https://trogonengine.github.io/docs/#modules) · Fork of [gogpu/gogpu](https://github.com/gogpu/gogpu)
+Desktop windows, input and frame presentation for Trogon, in Go without cgo. [gpu](https://trogonengine.github.io/docs/gpu/) does the rendering and compute.
 
 ## Install
 
@@ -15,6 +13,8 @@ go get github.com/trogonengine/platform@main
 The package name is `gogpu`. Use `@main`: the older tags come from upstream and carry its module path.
 
 ## Open a window
+
+From the repository root, run the triangle example.
 
 ```sh
 go run ./examples/triangle

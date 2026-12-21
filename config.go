@@ -64,6 +64,12 @@ type Config struct {
 	// VSync enables vertical synchronization.
 	VSync bool
 
+	// PreferCanvasFormat lets browser WebGPU select its preferred 8-bit
+	// canvas format to avoid presentation copies. Enable only when all
+	// surface consumers support both BGRA8Unorm and RGBA8Unorm.
+	// Native windows and the default browser configuration keep BGRA8Unorm.
+	PreferCanvasFormat bool
+
 	// Fullscreen starts in fullscreen mode.
 	Fullscreen bool
 
