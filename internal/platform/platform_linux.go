@@ -371,7 +371,7 @@ func translateX11Event(event x11.PlatformEvent, inner *x11.Platform, windowID Wi
 	case x11.EventTypeDragLeave:
 		return Event{Type: EventDragLeave, WindowID: windowID}
 	default:
-		return Event{Type: EventNone}
+		return translateX11IMEEvent(event, windowID)
 	}
 }
 
