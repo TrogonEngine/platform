@@ -8,6 +8,7 @@ require (
 	github.com/trogonengine/goffi v0.6.9-0.20261216030932-c763cf27edd2
 	github.com/trogonengine/gpu v0.0.0-20261216011559-cb526fb349e3
 	golang.org/x/sys v0.47.0
+	golang.org/x/text v0.41.0
 )
 
 require (
