@@ -76,7 +76,8 @@ func newMultiWindowTestPlatform() (*waylandPlatform, *wayland.InputCallbacks, *w
 	p := &waylandPlatform{primary: first, primaryWindowID: 1}
 	p.addWindow(firstSurface, first)
 	p.addWindow(secondSurface, second)
-	return p, p.inputCallbacks(), first, second
+	callbacks := p.inputCallbacks()
+	return p, callbacks, first, second
 }
 
 // wantEvents checks that the queue holds events of the given types for the
@@ -91,7 +92,8 @@ func wantEvents(t *testing.T, q *eventqueue.Queue[Event], want ...struct {
 	if len(got) != len(want) {
 		t.Fatalf("queued %d events %+v, want %d", len(got), got, len(want))
 	}
-	for i, e := range got {
+	for i := range got {
+		e := &got[i]
 		if e.Type != want[i].typ || e.WindowID != want[i].id {
 			t.Errorf("event %d is type %d for window %d, want type %d for window %d",
 				i, e.Type, e.WindowID, want[i].typ, want[i].id)
