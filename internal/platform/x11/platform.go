@@ -97,6 +97,9 @@ type PlatformEvent struct {
 	DragPaths []string // file paths (set on DragEnter and DragDrop)
 	DragX     float64  // drop/hover position, window-local, in logical DIP
 	DragY     float64  // drop/hover position, window-local, in logical DIP
+
+	// IME is the composition of an IME lifecycle event (xim.go).
+	IME *IMEPayload
 }
 
 // xlibHandle holds the Xlib Display* pointer required for Vulkan surface creation.
@@ -266,6 +269,10 @@ type Platform struct {
 
 	// Primary window for backward-compatible single-window API.
 	primary *x11Window
+
+	// xim is the window's XIM client, nil until the app first uses the IME
+	// (xim.go, xim_conn.go).
+	xim atomic.Pointer[ximClient]
 }
 
 // NewPlatform creates a new X11 platform instance.
@@ -996,6 +1003,7 @@ func splitNullTerminated(data []byte, maxParts int) []string {
 // PollEvents processes pending X11 events.
 func (p *Platform) PollEvents() PlatformEvent {
 	w := p.primary
+	p.syncXIM()
 
 	// First, drain queued events (from previous X11 reads).
 	if event, ok := w.dequeueEvent(); ok {
@@ -1059,6 +1067,9 @@ func (p *Platform) handleEvent(event Event) PlatformEvent {
 	// Phase 2 will look up window from event's Window field.
 	w := p.primary
 	p.noteEventTime(event)
+	if p.filterXIMEvent(event) {
+		return PlatformEvent{Type: EventTypeNone}
+	}
 
 	switch e := event.(type) {
 	case *ConfigureNotifyEvent:
@@ -1886,6 +1897,8 @@ func (p *Platform) Destroy() {
 			_ = p.conn.FreeCursor(p.blankCursorID)
 			p.blankCursorID = 0
 		}
+
+		p.closeXIM()
 
 		// Destroy window and unregister
 		if w != nil && w.window != 0 {
