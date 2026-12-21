@@ -297,6 +297,20 @@ func (c *ximClient) fail(reason string) {
 	c.state = ximFailed
 }
 
+func (c *ximClient) handleInputStyles(data []byte) {
+	styles, err := parseXIMStyles(data, c.imAttrs[ximAttrQueryInputStyle])
+	if err != nil {
+		c.fail(err.Error())
+		return
+	}
+	style := chooseXIMStyle(styles)
+	if style == 0 {
+		c.fail("no usable input style")
+		return
+	}
+	c.createIC(style)
+}
+
 // handle processes one packet from the server.
 func (c *ximClient) handle(m ximMessage) {
 	logger().Debug("XIM message", "major", m.major, "bytes", len(m.data))
@@ -329,17 +343,7 @@ func (c *ximClient) handle(m ximMessage) {
 		c.createIC(ximPreeditCallbacks | ximStatusNothing)
 
 	case ximGetIMValuesReply:
-		styles, err := parseXIMStyles(m.data, c.imAttrs[ximAttrQueryInputStyle])
-		if err != nil {
-			c.fail(err.Error())
-			return
-		}
-		style := chooseXIMStyle(styles)
-		if style == 0 {
-			c.fail("no usable input style")
-			return
-		}
-		c.createIC(style)
+		c.handleInputStyles(m.data)
 
 	case ximCreateICReply:
 		_, c.icID = parseXIMIDs(m.data)
@@ -348,8 +352,8 @@ func (c *ximClient) handle(m ximMessage) {
 		c.sync()
 
 	case ximSetEventMask:
-		if forward, sync, err := parseXIMEventMask(m.data); err == nil {
-			c.forwardMask, c.syncMask = forward, sync
+		if forward, syncMask, err := parseXIMEventMask(m.data); err == nil {
+			c.forwardMask, c.syncMask = forward, syncMask
 		}
 
 	case ximForwardEvent:
