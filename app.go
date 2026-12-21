@@ -327,8 +327,9 @@ func (a *App) OnAnyWindowClosed(fn func(WindowID)) *App {
 // When files are dragged from the OS file manager and dropped on the window,
 // this callback is invoked with the list of file paths and the drop position,
 // window-local in logical (DIP) units on every platform, the units of pointer
-// events and App.Size(). Supported on Windows (WM_DROPFILES), macOS
-// (NSDraggingDestination), X11 (XDND v5), and Wayland (wl_data_device).
+// events and App.Size(). Supported on Windows (OLE IDropTarget, or
+// WM_DROPFILES where OLE is unavailable), macOS (NSDraggingDestination), X11
+// (XDND v5), and Wayland (wl_data_device).
 func (a *App) OnDragDrop(fn func(paths []string, x, y float64)) *App {
 	a.onFileDrop = fn
 	return a
@@ -341,10 +342,11 @@ func (a *App) OnDragDrop(fn func(paths []string, x, y float64)) *App {
 // logical (DIP) units, like OnDragDrop's and pointer events'. paths may be
 // empty: X11 and Wayland only hand the paths over on the drop itself.
 //
-// Supported where the platform reports the drag in progress: macOS
-// (draggingEntered:), X11 (XdndEnter/XdndPosition) and Wayland
-// (wl_data_device.enter). Windows uses WM_DROPFILES, which reports only the
-// drop, so these callbacks never fire there.
+// Supported where the platform reports the drag in progress: Windows (OLE
+// IDropTarget, which also has the paths on enter), macOS (draggingEntered:),
+// X11 (XdndEnter/XdndPosition) and Wayland (wl_data_device.enter). A Windows
+// window that could not register its drop target falls back to WM_DROPFILES,
+// which reports only the drop, and these callbacks then never fire there.
 func (a *App) OnDragEnter(fn func(paths []string, x, y float64)) *App {
 	a.onDragEnter = fn
 	return a
