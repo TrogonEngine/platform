@@ -616,10 +616,16 @@ type win32Window struct {
 	frameless       bool
 	hitTestCallback func(x, y float64) gpucontext.HitTestResult
 
+	// dropTarget is set when an OLE IDropTarget is registered for the
+	// window (droptarget_windows.go); drop is the drag over it.
+	dropTarget bool
+	drop       dropState
+
 	// Fullscreen state (borderless fullscreen, Chromium/GLFW pattern)
 	fullscreen     bool
 	savedPlacement windowPlacement
 	savedStyle     uint32
+	fullscreenRect rect // the monitor a fullscreen window covers
 
 	highSurrogate      uint16 // UTF-16 high surrogate for emoji/CJK supplementary chars
 	modalFrameCallback func() // Called on WM_TIMER during modal drag/resize
@@ -1048,8 +1054,12 @@ func (p *windowsPlatform) createWindowWin32(config Config) (*win32Window, error)
 	p.windows[w.hwnd] = w
 	p.windowMu.Unlock()
 
-	// Enable file drag-and-drop (WM_DROPFILES from shell32).
-	procDragAcceptFiles.Call(uintptr(w.hwnd), 1) // TRUE
+	// Accept file drag-and-drop: an OLE drop target reports the drag while
+	// it is over the window; WM_DROPFILES, which reports only the drop, is
+	// the fallback when OLE is unavailable.
+	if w.dropTarget = registerDropTarget(w); !w.dropTarget {
+		procDragAcceptFiles.Call(uintptr(w.hwnd), 1) // TRUE
+	}
 
 	// Enable DWM shadow for frameless windows. Transparent windows must skip
 	// the DwmExtendFrameIntoClientArea call: it switches the window onto the
@@ -1250,41 +1260,14 @@ func (w *win32Window) SetFullscreen(fullscreen bool) {
 		return
 	}
 	if fullscreen {
-		// Save current window placement and style for restore. The
-		// placement keeps SW_SHOWMAXIMIZED, so leaving fullscreen maximizes
-		// the window again.
-		w.savedPlacement.length = uint32(unsafe.Sizeof(w.savedPlacement))
-		procGetWindowPlacement.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&w.savedPlacement)))
-
-		// A maximized window keeps WS_MAXIMIZE and its maximized state,
-		// which the monitor-sized SetWindowPos below does not clear:
-		// restore it first, as Chromium does. The saved style is the
-		// restored one; SetWindowPlacement maximizes again on exit.
-		if zoomed, _, _ := procIsZoomed.Call(uintptr(w.hwnd)); zoomed != 0 {
-			procShowWindow.Call(uintptr(w.hwnd), swRestore)
-		}
-		style, _, _ := procGetWindowLongPtrW.Call(uintptr(w.hwnd), gwlStyle)
-		w.savedStyle = uint32(style)
-
-		// Remove window decorations.
-		procSetWindowLongPtrW.Call(uintptr(w.hwnd), gwlStyle,
-			style & ^uintptr(wsOverlappedWindow))
+		w.saveAndStripFrame()
 
 		// Get the monitor that contains this window.
 		monitor, _, _ := procMonitorFromWindow.Call(uintptr(w.hwnd), monitorDefaultToNearest)
 		var mi monitorInfo
 		mi.cbSize = uint32(unsafe.Sizeof(mi))
 		procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi)))
-
-		// Cover the entire monitor, on top of the normal windows but not
-		// topmost: a topmost fullscreen window would stay above every other
-		// application after Alt+Tab (SDL uses HWND_NOTOPMOST, Chromium
-		// keeps the Z-order).
-		procSetWindowPos.Call(uintptr(w.hwnd), hwndTop,
-			uintptr(mi.rcMonitor.left), uintptr(mi.rcMonitor.top),
-			uintptr(mi.rcMonitor.right-mi.rcMonitor.left),
-			uintptr(mi.rcMonitor.bottom-mi.rcMonitor.top),
-			swpNoActivate|swpFrameChanged)
+		w.coverMonitor(mi.rcMonitor)
 	} else {
 		// Restore window decorations.
 		procSetWindowLongPtrW.Call(uintptr(w.hwnd), gwlStyle, uintptr(w.savedStyle))
@@ -1295,6 +1278,43 @@ func (w *win32Window) SetFullscreen(fullscreen bool) {
 			0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged)
 	}
 	w.fullscreen = fullscreen
+}
+
+// saveAndStripFrame saves the window's placement and style for the exit from
+// fullscreen and removes its decorations.
+func (w *win32Window) saveAndStripFrame() {
+	// Save current window placement and style for restore. The
+	// placement keeps SW_SHOWMAXIMIZED, so leaving fullscreen maximizes
+	// the window again.
+	w.savedPlacement.length = uint32(unsafe.Sizeof(w.savedPlacement))
+	procGetWindowPlacement.Call(uintptr(w.hwnd), uintptr(unsafe.Pointer(&w.savedPlacement)))
+
+	// A maximized window keeps WS_MAXIMIZE and its maximized state,
+	// which the monitor-sized SetWindowPos below does not clear:
+	// restore it first, as Chromium does. The saved style is the
+	// restored one; SetWindowPlacement maximizes again on exit.
+	if zoomed, _, _ := procIsZoomed.Call(uintptr(w.hwnd)); zoomed != 0 {
+		procShowWindow.Call(uintptr(w.hwnd), swRestore)
+	}
+	style, _, _ := procGetWindowLongPtrW.Call(uintptr(w.hwnd), gwlStyle)
+	w.savedStyle = uint32(style)
+
+	// Remove window decorations.
+	procSetWindowLongPtrW.Call(uintptr(w.hwnd), gwlStyle,
+		style & ^uintptr(wsOverlappedWindow))
+}
+
+// coverMonitor sizes a fullscreen window to a monitor rectangle.
+func (w *win32Window) coverMonitor(r rect) {
+	w.fullscreenRect = r
+	// Cover the entire monitor, on top of the normal windows but not
+	// topmost: a topmost fullscreen window would stay above every other
+	// application after Alt+Tab (SDL uses HWND_NOTOPMOST, Chromium
+	// keeps the Z-order).
+	procSetWindowPos.Call(uintptr(w.hwnd), hwndTop,
+		uintptr(r.left), uintptr(r.top),
+		uintptr(r.right-r.left), uintptr(r.bottom-r.top),
+		swpNoActivate|swpFrameChanged)
 }
 
 // IsFullscreen returns true if the window is in borderless fullscreen mode.
@@ -1412,6 +1432,10 @@ func (w *win32Window) Destroy() {
 	hwnd := uintptr(w.hwnd)
 	w.imeMu.Unlock()
 	if hwnd != 0 {
+		if w.dropTarget {
+			revokeDropTarget(hwnd)
+			w.dropTarget = false
+		}
 		procDestroyWindow.Call(hwnd)
 		w.imeMu.Lock()
 		w.hwnd = 0
@@ -1632,6 +1656,10 @@ func (p *windowsPlatform) Destroy() {
 		hwnd := uintptr(w.hwnd)
 		w.imeMu.Unlock()
 		if hwnd != 0 {
+			if w.dropTarget {
+				revokeDropTarget(hwnd)
+				w.dropTarget = false
+			}
 			procDestroyWindow.Call(hwnd)
 		}
 	}
@@ -2255,28 +2283,7 @@ func (p *windowsPlatform) dequeueEvent() Event {
 func (p *windowsPlatform) handleDropFiles(w *win32Window, wParam uintptr) {
 	hDrop := wParam
 
-	// Query file count: index 0xFFFFFFFF returns the number of files.
-	count, _, _ := syscall.SyscallN(procDragQueryFileW.Addr(), hDrop, 0xFFFFFFFF, 0, 0)
-	if count == 0 {
-		syscall.SyscallN(procDragFinish.Addr(), hDrop)
-		return
-	}
-
-	paths := make([]string, 0, count)
-	buf := make([]uint16, 260) // MAX_PATH
-
-	for i := uintptr(0); i < count; i++ {
-		// Query required buffer length (returns number of characters, not including null).
-		needed, _, _ := syscall.SyscallN(procDragQueryFileW.Addr(), hDrop, i, 0, 0)
-		if needed == 0 {
-			continue
-		}
-		if needed+1 > uintptr(len(buf)) {
-			buf = make([]uint16, needed+1)
-		}
-		syscall.SyscallN(procDragQueryFileW.Addr(), hDrop, i, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-		paths = append(paths, syscall.UTF16ToString(buf[:needed]))
-	}
+	paths := dropFilePaths(hDrop)
 
 	// Query the drop point (in client coordinates).
 	var pt point
@@ -3684,6 +3691,11 @@ func wndProc(hwnd windows.HWND, message uint32, wParam, lParam uintptr) uintptr 
 		// Window moved to a monitor with different DPI.
 		// lParam points to a RECT with the suggested new position/size.
 		suggestedRect := (*rect)(unsafe.Pointer(lParam)) //nolint:govet // lParam is RECT*
+		if w.fullscreen {
+			// Moved fullscreen onto a monitor of another DPI: keep
+			// covering that monitor rather than take the scaled size.
+			suggestedRect = &w.fullscreenRect
+		}
 		// The WM_SIZE this SetWindowPos sends would queue a resize ahead of
 		// the scale change; the one resize is queued after it, below.
 		w.dpiChanging = true
