@@ -132,7 +132,8 @@ type App struct {
 	// Input event queue for SDL-style PollInputEvent (ADR-058).
 	// Lazy-initialized on first PollInputEvent call. Events are collected
 	// during classifyEvent dispatch and drained each frame.
-	inputEvents []gpucontext.InputEvent
+	inputEvents     []gpucontext.InputEvent
+	inputEventsRead int // events PollInputEvent has returned this frame
 
 	// Reused by every pump, so draining events allocates no slices.
 	pumpedEvents     []platform.Event
@@ -836,6 +837,7 @@ func (a *App) beginInputFrame() {
 		a.inputState.Update()
 	}
 	a.inputEvents = a.inputEvents[:0]
+	a.inputEventsRead = 0
 	a.beginGamepadFrame()
 }
 
@@ -2205,12 +2207,13 @@ func (a *App) FontSmoothing() gpucontext.FontSmoothing {
 // This coexists with callbacks (EventSource) and state polling (Input) —
 // all three models see the same events from the same internal dispatch.
 func (a *App) PollInputEvent() (gpucontext.InputEvent, bool) {
-	if len(a.inputEvents) == 0 {
+	// Reading by index keeps the backing array whole for the next frame;
+	// slicing the front off would lose that capacity.
+	if a.inputEventsRead >= len(a.inputEvents) {
 		return nil, false
 	}
-	ev := a.inputEvents[0]
-	a.inputEvents = a.inputEvents[1:]
-	return ev, true
+	a.inputEventsRead++
+	return a.inputEvents[a.inputEventsRead-1], true
 }
 
 // SetFrameless enables or disables frameless window mode.

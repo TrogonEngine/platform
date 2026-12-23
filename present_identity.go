@@ -88,10 +88,13 @@ func (r *Renderer) presentIdentityFrame(ws *RenderTarget) {
 		return
 	}
 	if tex.texture != nil {
-		pixels, err := r.readIdentityPixels(tex)
-		if err == nil {
+		var presentErr error
+		err := r.visitIdentityPixels(tex, func(pixels []byte) {
 			// Width and height equal the surface's (canDeferIdentityPresent).
-			err = ws.presentPixels(pixels, ws.width, ws.height)
+			presentErr = ws.presentPixels(pixels, ws.width, ws.height)
+		})
+		if err == nil {
+			err = presentErr
 			if err == nil {
 				ws.identityPresent = nil
 				return
@@ -105,23 +108,32 @@ func (r *Renderer) presentIdentityFrame(ws *RenderTarget) {
 	ws.materializeIdentityPresent()
 }
 
-// readIdentityPixels reads tex back as tightly packed, premultiplied RGBA:
-// the bytes the textured-quad shader would write at alpha 1.
-func (r *Renderer) readIdentityPixels(tex *Texture) ([]byte, error) {
+// visitIdentityPixels reads tex back and calls visit once with its tightly
+// packed, premultiplied RGBA: the bytes the textured-quad shader would write
+// at alpha 1. visit must not keep or change them. It is not called when the
+// readback fails.
+func (r *Renderer) visitIdentityPixels(tex *Texture, visit func(pixels []byte)) error {
 	w, h := tex.width, tex.height
-	pixels := make([]byte, w*h*4)
-	err := r.readbackTexture(tex.texture, w, h, "PresentTexture", func(raw []byte, rowBytes int) {
+	return r.readbackTexture(tex.texture, w, h, "PresentTexture", func(raw []byte, rowBytes int) {
+		if rowBytes == w*4 && tex.premultiplied {
+			// The staging buffer already holds those bytes.
+			visit(raw[:w*h*4])
+			return
+		}
+		// The texture keeps the buffer: a window's worth of pixels is too
+		// much to allocate every frame.
+		if len(tex.identityPixels) != w*h*4 {
+			tex.identityPixels = make([]byte, w*h*4)
+		}
+		pixels := tex.identityPixels
 		for y := 0; y < h; y++ {
 			copy(pixels[y*w*4:(y+1)*w*4], raw[y*rowBytes:y*rowBytes+w*4])
 		}
+		if !tex.premultiplied {
+			premultiplyRGBA(pixels)
+		}
+		visit(pixels)
 	})
-	if err != nil {
-		return nil, err
-	}
-	if !tex.premultiplied {
-		premultiplyRGBA(pixels)
-	}
-	return pixels, nil
 }
 
 // premultiplyRGBA converts straight-alpha RGBA8 to premultiplied in place,
