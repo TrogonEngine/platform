@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -55,9 +56,28 @@ func TestDropTargetThroughDoDragDrop(t *testing.T) {
 
 	paths := []string{`C:\dropped.txt`}
 	var result DragResult = -1
+	// DoDragDrop asks the source whether to go on only when input arrives, so
+	// without any it waits for ever. The move above may be handled before the
+	// drag starts: keep the cursor moving, inside the window, until it is over.
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		for dx := int32(1); ; dx ^= 1 {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				procSetCursorPos.Call(uintptr(center.x+dx), uintptr(center.y))
+			}
+		}
+	}()
 	// DoDragDrop is modal: the drop target has queued its events when it
 	// returns.
 	startDragWindows(paths, func(r DragResult) { result = r })
+	close(stop)
+	<-stopped
 	got := dragEvents(p)
 	if result != DragCopied {
 		t.Errorf("drag result = %v, want copied", result)
