@@ -1,0 +1,4 @@
+# The gamepad tests compare these byte for byte and mappings.txt is embedded,
+# so Git on Windows must not check them out with CRLF line ends.
+internal/gamepad/*.txt text eol=lf
+internal/gamepad/testdata/** text eol=lf

@@ -129,6 +129,8 @@ func (s *iosState) applySignal(sig ios.Signal) (wait bool) {
 		s.push(Event{Type: EventResumed, WindowID: id})
 	case ios.SigSuspended:
 		s.push(Event{Type: EventSuspended, WindowID: id})
+		// An interruption can end without ever entering background.
+		s.pushPointers(s.touches.CancelAll())
 		// The loop stops drawing; it must not wait for a tick either.
 		s.gate.Open()
 	case ios.SigSurfaceCreated:

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/gamepad"
 	"github.com/trogonengine/platform/internal/platform/android"
 )
 
@@ -39,6 +40,11 @@ type androidState struct {
 	native androidNative
 
 	mu sync.Mutex
+
+	pads        gamepad.Android
+	motion      android.MotionTranslator
+	contacts    []gpucontext.PointerEvent
+	inputPaused bool
 
 	life     android.Lifecycle
 	activity uintptr // ANativeActivity*, 0 before onCreate and after onDestroy
@@ -151,7 +157,13 @@ func (s *androidState) callback(cmd android.Command, window uintptr) {
 func (s *androidState) apply(cmd android.Command, window uintptr) (wait bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, sig := range s.life.Apply(cmd, window) {
+	signals := s.life.Apply(cmd, window)
+	// Start can follow focus and window creation without a resume signal.
+	// Re-evaluate the combined state even when no event was emitted.
+	if cmd != android.CmdCreate {
+		s.inputPaused = !s.life.Visible() || !s.life.Focused()
+	}
+	for _, sig := range signals {
 		if s.applySignal(sig) {
 			wait = true
 		}
@@ -162,6 +174,10 @@ func (s *androidState) apply(cmd android.Command, window uintptr) (wait bool) {
 // applySignal queues the events of one signal. Caller holds mu.
 func (s *androidState) applySignal(sig android.Signal) (wait bool) {
 	id := s.winID
+	switch sig {
+	case android.SigSuspended, android.SigFocusLost, android.SigSurfaceDestroyed, android.SigDestroyed:
+		s.cancelInput()
+	}
 	switch sig {
 	case android.SigResumed:
 		s.push(Event{Type: EventResumed, WindowID: id})
@@ -259,8 +275,11 @@ func (s *androidState) waitDestroyed(d time.Duration) {
 func (s *androidState) keyInput(ke android.KeyEvent) bool {
 	res := android.TranslateKey(ke)
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.inputPaused {
+		return false
+	}
 	id := s.winID
-	s.mu.Unlock()
 	if res.Deliver {
 		typ := EventKeyUp
 		if res.Down {
@@ -282,12 +301,18 @@ func (s *androidState) keyInput(ke android.KeyEvent) bool {
 
 // motionInput queues the events of a motion event and reports whether the
 // app took it.
-func (s *androidState) motionInput(me *android.MotionEvent, tr *android.MotionTranslator) bool {
+func (s *androidState) motionInput(me *android.MotionEvent) bool {
 	s.mu.Lock()
-	scale, id := s.scale(), s.winID
-	s.mu.Unlock()
-	res := tr.Translate(me, scale)
+	defer s.mu.Unlock()
+	if s.inputPaused {
+		return false
+	}
+	id := s.winID
+	res := s.motion.Translate(me, s.scale())
 	for _, p := range res.Pointers {
+		if !s.trackContact(p) {
+			continue
+		}
 		s.events.Push(Event{Type: pointerEventType(p.Type), WindowID: id, Pointer: p})
 	}
 	if res.Scroll != nil {
