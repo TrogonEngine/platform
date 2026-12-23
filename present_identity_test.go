@@ -13,7 +13,7 @@ import (
 // newIdentityPresentTarget returns a software renderer whose primary target
 // is a configured headless BGRA8 surface of w×h (gogpu's surface format), so
 // a frame runs through the same BeginFrame/EndFrame path as a window.
-func newIdentityPresentTarget(t *testing.T, w, h uint32) (*Renderer, *RenderTarget, *Context) {
+func newIdentityPresentTarget(t testing.TB, w, h uint32) (*Renderer, *RenderTarget, *Context) {
 	t.Helper()
 	r, err := NewHeadlessRenderer()
 	if err != nil {
@@ -42,7 +42,7 @@ func newIdentityPresentTarget(t *testing.T, w, h uint32) (*Renderer, *RenderTarg
 }
 
 // newTestTexture uploads w×h RGBA pixels as a gogpu texture.
-func newTestTexture(t *testing.T, r *Renderer, w, h int, pix []byte, premultiplied bool) *Texture {
+func newTestTexture(t testing.TB, r *Renderer, w, h int, pix []byte, premultiplied bool) *Texture {
 	t.Helper()
 	opts := DefaultTextureOptions()
 	opts.Premultiplied = premultiplied
@@ -202,8 +202,11 @@ func TestPresentTextureIdentityReusesPixels(t *testing.T) {
 	if len(tex.identityPixels) != 65*2*4 {
 		t.Fatalf("padded rows: buffer of %d bytes, want %d", len(tex.identityPixels), 65*2*4)
 	}
-	first := &tex.identityPixels[0]
+	first, staging := &tex.identityPixels[0], ws.identityStaging
 	present(tex)
+	if staging == nil || ws.identityStaging != staging {
+		t.Error("the second frame did not reuse the staging buffer")
+	}
 	if &tex.identityPixels[0] != first {
 		t.Error("the second frame allocated a new pixel buffer")
 	}
@@ -217,6 +220,27 @@ func TestPresentTextureIdentityReusesPixels(t *testing.T) {
 	present(packed)
 	if packed.identityPixels != nil {
 		t.Error("packed premultiplied rows were copied before presenting")
+	}
+}
+
+// BenchmarkPresentTextureIdentity is a frame that shows one full-window
+// texture on the software backend.
+func BenchmarkPresentTextureIdentity(b *testing.B) {
+	for _, size := range [][2]int{{1280, 720}, {1366, 768}, {1920, 1080}} {
+		w, h := size[0], size[1]
+		b.Run(fmt.Sprintf("%dx%d", w, h), func(b *testing.B) {
+			r, ws, ctx := newIdentityPresentTarget(b, uint32(w), uint32(h))
+			tex := newTestTexture(b, r, w, h, patternRGBA(w, h), true)
+			b.ReportAllocs()
+			for b.Loop() {
+				ws.prepareLazyAcquire()
+				if err := ctx.PresentTexture(tex); err != nil {
+					b.Fatal(err)
+				}
+				r.endFrameForSurface(ws)
+				ws.resetLazyState()
+			}
+		})
 	}
 }
 

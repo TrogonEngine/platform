@@ -211,6 +211,10 @@ type RenderTarget struct {
 	// the pipeline first (materializeIdentityPresent), so frame order holds.
 	identityPresent *Texture
 
+	// identityStaging is the readback buffer of presentIdentityFrame, kept
+	// from frame to frame: it holds a window's worth of pixels.
+	identityStaging *wgpu.Buffer
+
 	// surfaceExposed records that the surface view or the shared encoder was
 	// handed to code gogpu does not see (Context.SurfaceView, CommandEncoder).
 	// After that the frame may already hold content, so a PresentTexture can
@@ -2599,7 +2603,7 @@ func (r *Renderer) renderToImageReadback(offscreen *wgpu.Texture, texFmt gputype
 	// BGRA8Unorm (default surfaceFormat) has B and R swapped vs image.RGBA.
 	isBGRA := texFmt == gputypes.TextureFormatBGRA8Unorm || texFmt == gputypes.TextureFormatBGRA8UnormSrgb
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	err := r.readbackTexture(offscreen, width, height, "RenderToImage", func(raw []byte, rowBytes int) {
+	err := r.readbackTexture(offscreen, width, height, "RenderToImage", nil, func(raw []byte, rowBytes int) {
 		for y := 0; y < height; y++ {
 			for x := 0; x < width; x++ {
 				src := y*rowBytes + x*4
@@ -2625,8 +2629,10 @@ func (r *Renderer) renderToImageReadback(offscreen *wgpu.Texture, texFmt gputype
 // a staging buffer, waits for it, and calls visit with the mapped bytes while
 // the buffer is mapped. Rows in raw are rowBytes apart (padded to 256, as
 // wgpu requires). visit must not keep raw. label prefixes error messages and
-// resource labels.
-func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label string, visit func(raw []byte, rowBytes int)) error {
+// resource labels. With a non-nil keep, the staging buffer in it is used again
+// when it has the right size, and the one used is left there on success; the
+// caller releases it.
+func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label string, keep **wgpu.Buffer, visit func(raw []byte, rowBytes int)) error {
 	// wgpu requires BytesPerRow to be a multiple of 256.
 	const rowAlign = 256
 	rowBytes := uint32(width) * 4 //nolint:gosec // G115: callers pass positive sizes
@@ -2635,15 +2641,35 @@ func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label s
 	}
 	bufSize := uint64(rowBytes) * uint64(height) //nolint:gosec // G115: callers pass positive sizes
 
-	stagingBuf, err := r.device.CreateBuffer(&wgpu.BufferDescriptor{
-		Label: label + "-staging",
-		Size:  bufSize,
-		Usage: wgpu.BufferUsageCopyDst | wgpu.BufferUsageMapRead,
-	})
-	if err != nil {
-		return fmt.Errorf("gogpu: %s: create staging buffer: %w", label, err)
+	var stagingBuf *wgpu.Buffer
+	if keep != nil {
+		stagingBuf, *keep = *keep, nil
+		if stagingBuf != nil && stagingBuf.Size() != bufSize {
+			stagingBuf.Release()
+			stagingBuf = nil
+		}
 	}
-	defer stagingBuf.Release()
+	if stagingBuf == nil {
+		var err error
+		stagingBuf, err = r.device.CreateBuffer(&wgpu.BufferDescriptor{
+			Label: label + "-staging",
+			Size:  bufSize,
+			Usage: wgpu.BufferUsageCopyDst | wgpu.BufferUsageMapRead,
+		})
+		if err != nil {
+			return fmt.Errorf("gogpu: %s: create staging buffer: %w", label, err)
+		}
+	}
+	// After a failure the buffer may still be mapped or in use, so only a
+	// readback that ran to its end leaves it for the next one.
+	reusable := false
+	defer func() {
+		if reusable {
+			*keep = stagingBuf
+		} else {
+			stagingBuf.Release()
+		}
+	}()
 
 	enc, err := r.device.CreateCommandEncoder(&wgpu.CommandEncoderDescriptor{
 		Label: label + "-copy",
@@ -2702,7 +2728,7 @@ func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label s
 		return fmt.Errorf("gogpu: %s: MappedRange: %w", label, err)
 	}
 	visit(mapped.Bytes(), int(rowBytes))
-	_ = stagingBuf.Unmap()
+	reusable = stagingBuf.Unmap() == nil && keep != nil
 	return nil
 }
 
@@ -2828,6 +2854,10 @@ func (ws *RenderTarget) destroy() {
 	ws.discardFrameEncoder()
 	ws.destroyDebugOverlays()
 	ws.releaseTexQuadUniformChunks()
+	if ws.identityStaging != nil {
+		ws.identityStaging.Release()
+		ws.identityStaging = nil
+	}
 	ws.releaseCompositionTexture()
 	if ws.pendingBlitBindGroup != nil {
 		ws.pendingBlitBindGroup.Release()
