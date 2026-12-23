@@ -432,7 +432,7 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 }
 
 // The Vulkan backend only advertises the format paired with its required
-// colour space. Reject a different mode even if both use HDR pixels.
+// color space. Reject a different mode even if both use HDR pixels.
 func hdrSurfaceFormat(cfg *Config, caps *wgpu.SurfaceCapabilities) (gputypes.TextureFormat, error) {
 	if cfg.ScRGB == cfg.HDR10 {
 		return gputypes.TextureFormatUndefined, fmt.Errorf("gogpu: select exactly one HDR surface encoding")

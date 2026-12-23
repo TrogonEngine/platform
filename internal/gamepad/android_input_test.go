@@ -1,6 +1,7 @@
 package gamepad
 
 import (
+	"errors"
 	"sync"
 	"testing"
 
@@ -25,8 +26,10 @@ func TestAndroidPadEvents(t *testing.T) {
 	if a.Key(0, android.KeyEvent{KeyCode: android.KeycodeDpadLeft}) {
 		t.Fatal("consumed keyboard arrow")
 	}
-	if !a.Key(0, key) || !a.Key(0, key) {
-		t.Fatal("unhandled A button")
+	for range 2 { // the repeat is handled too, without another report
+		if !a.Key(0, key) {
+			t.Fatal("unhandled A button")
+		}
 	}
 	key.Action = android.KeyActionUp
 	a.Key(0, key)
@@ -49,7 +52,7 @@ func TestAndroidPadEvents(t *testing.T) {
 	if !other.Pressed(ButtonDPadRight) || other.Pressed(ButtonLT) {
 		t.Fatal("controllers mixed", other)
 	}
-	if a.Rumble(ids[1], 1, 1, 0) != ErrNoRumble || a.Rumble(0, 1, 1, 0) != ErrNotConnected {
+	if !errors.Is(a.Rumble(ids[1], 1, 1, 0), ErrNoRumble) || !errors.Is(a.Rumble(0, 1, 1, 0), ErrNotConnected) {
 		t.Fatal("rumble capabilities")
 	}
 	a.Cancel(0)
