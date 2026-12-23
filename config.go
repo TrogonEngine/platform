@@ -75,6 +75,9 @@ type Config struct {
 	PreferCanvasFormat bool
 	// ScRGB requires a Vulkan surface with linear extended sRGB support.
 	ScRGB bool
+	// HDR10 requires a Vulkan RGB10A2 surface with BT.2020 primaries and
+	// the PQ transfer function. Select at most one of HDR10 and ScRGB.
+	HDR10 bool
 
 	// Fullscreen starts in fullscreen mode.
 	Fullscreen bool
