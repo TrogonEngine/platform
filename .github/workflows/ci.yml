@@ -89,6 +89,12 @@ jobs:
         GOARCH: wasm
       run: go build ./...
 
+    # Mobile host checks exercise both platform state machines. Cross builds
+    # also compile the NativeActivity and UIKit paths omitted on Linux.
+    - name: Cross-build mobile arm64 libraries
+      if: matrix.os == 'ubuntu-latest'
+      run: sh tools/check-mobile.sh
+
   # No 386 leg, decided by measurement (2026-11-08, main 57a36d0):
   #   GOARCH=386 go build ./... fails with
   #   - internal/platform/platform_windows.go:213: constant 18446744073709551614 overflows uintptr
