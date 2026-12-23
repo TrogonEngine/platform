@@ -3,12 +3,10 @@
 package platform
 
 import (
-	"fmt"
 	"reflect"
 	"runtime"
 	"syscall"
 	"testing"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -39,6 +37,10 @@ func TestDropTargetThroughDoDragDrop(t *testing.T) {
 		t.Skip("RegisterDragDrop failed")
 	}
 	w.Show()
+	// Another program's window may cover this one, as the terminal of the CI
+	// runner does: DoDragDrop would then get no input and wait for ever.
+	const topmost, noSizeMoveActivate = ^uintptr(0), 0x0001 | 0x0002 | 0x0010
+	user32.NewProc("SetWindowPos").Call(uintptr(w.hwnd), topmost, 0, 0, 0, 0, noSizeMoveActivate)
 	// Drain the window creation events before simulating a drag.
 	for e := p.PollEvents(); e.Type != EventNone; {
 		e = p.PollEvents()
@@ -54,22 +56,17 @@ func TestDropTargetThroughDoDragDrop(t *testing.T) {
 	if at != center {
 		t.Skipf("cannot place the cursor over the window (at %v, want %v)", at, center)
 	}
+	// WindowFromPoint takes the point by value, in one register.
+	under, _, _ := user32.NewProc("WindowFromPoint").Call(uintptr(uint32(at.x)) | uintptr(uint32(at.y))<<32)
+	if under != uintptr(w.hwnd) {
+		t.Skipf("another window (%#x) covers the test window", under)
+	}
 
 	paths := []string{`C:\dropped.txt`}
 	var result DragResult = -1
-	// DoDragDrop asks the source whether to go on only when input arrives, so
-	// without any it waits for ever.
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	tid := windows.GetCurrentThreadId()
-	go func() {
-		defer close(stopped)
-		nudgeDrag(stop, w.hwnd, tid, center)
-	}()
 	// DoDragDrop is modal: the drop target has queued its events when it
 	// returns.
 	startDragWindows(paths, func(r DragResult) { result = r })
-	close(stop)
-	<-stopped
 	got := dragEvents(p)
 	if result != DragCopied {
 		t.Errorf("drag result = %v, want copied", result)
@@ -85,50 +82,5 @@ func TestDropTargetThroughDoDragDrop(t *testing.T) {
 	}
 	if dropped == nil || !reflect.DeepEqual(dropped.DragPaths, paths) {
 		t.Fatalf("no DragDrop with the paths: %+v", got)
-	}
-}
-
-// nudgeDrag keeps the cursor moving inside the window until stop closes: with
-// SetCursorPos first, then with injected input. After 15 seconds it panics
-// with the state of the input, as nothing can end a stuck DoDragDrop.
-func nudgeDrag(stop <-chan struct{}, hwnd windows.HWND, tid uint32, at point) {
-	proc := func(name string, args ...uintptr) uintptr {
-		r, _, _ := user32.NewProc(name).Call(args...)
-		return r
-	}
-	describe := func(h uintptr) string {
-		var class, title [128]uint16
-		var pid uint32
-		proc("GetClassNameW", h, uintptr(unsafe.Pointer(&class[0])), 128)
-		proc("GetWindowTextW", h, uintptr(unsafe.Pointer(&title[0])), 128)
-		tid := proc("GetWindowThreadProcessId", h, uintptr(unsafe.Pointer(&pid)))
-		return fmt.Sprintf("%#x class %q title %q pid %d tid %d", h, windows.UTF16ToString(class[:]), windows.UTF16ToString(title[:]), pid, tid)
-	}
-	start := time.Now()
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-	for dx := int32(1); ; dx = -dx {
-		select {
-		case <-stop:
-			return
-		case <-tick.C:
-		}
-		switch took := time.Since(start); {
-		case took < 5*time.Second:
-			procSetCursorPos.Call(uintptr(at.x+dx), uintptr(at.y))
-		case took < 15*time.Second:
-			proc("mouse_event", 1, uintptr(dx), 0, 0, 0) // MOUSEEVENTF_MOVE
-		default:
-			var cur point
-			procGetCursorPos.Call(uintptr(unsafe.Pointer(&cur)))
-			var gui windows.GUIThreadInfo
-			gui.Size = uint32(unsafe.Sizeof(gui))
-			guiErr := windows.GetGUIThreadInfo(tid, &gui)
-			packed := uintptr(uint32(cur.x)) | uintptr(uint32(cur.y))<<32
-			panic(fmt.Sprintf("DoDragDrop is stuck\nour window: %s\npid %d tid %d\ncursor %v, want near %v\nunder cursor: %s\nforeground: %s\ncapture: %s\ngui: %+v %v\nleft button %#x, escape %#x",
-				describe(uintptr(hwnd)), windows.GetCurrentProcessId(), tid, cur, at,
-				describe(proc("WindowFromPoint", packed)), describe(proc("GetForegroundWindow")), describe(uintptr(gui.Capture)), gui, guiErr,
-				proc("GetAsyncKeyState", 1), proc("GetAsyncKeyState", 0x1b)))
-		}
 	}
 }
