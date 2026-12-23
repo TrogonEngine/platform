@@ -54,16 +54,16 @@ type Touch struct {
 // the primary pointer: the first finger down while no other was. It must
 // see every touch of the view in order. The zero value is ready to use.
 type TouchTracker struct {
-	ids        map[uintptr]int
+	active     map[uintptr]gpucontext.PointerEvent
 	primary    uintptr
 	hasPrimary bool
 }
 
 // Active returns the number of touches in contact.
-func (t *TouchTracker) Active() int { return len(t.ids) }
+func (t *TouchTracker) Active() int { return len(t.active) }
 
 // ID returns the pointer ID of a touch in contact, 0 when it is unknown.
-func (t *TouchTracker) ID(handle uintptr) int { return t.ids[handle] }
+func (t *TouchTracker) ID(handle uintptr) int { return t.active[handle].PointerID }
 
 // Translate converts a batch of UIKit touch events. It ignores stationary
 // touches and events without a matching start.
@@ -80,23 +80,27 @@ func (t *TouchTracker) Translate(touches []Touch) []gpucontext.PointerEvent {
 func (t *TouchTracker) translate(tc *Touch) (gpucontext.PointerEvent, bool) {
 	switch tc.Phase {
 	case PhaseBegan:
-		if t.ids == nil {
-			t.ids = make(map[uintptr]int)
+		if t.active == nil {
+			t.active = make(map[uintptr]gpucontext.PointerEvent)
 		}
-		if _, ok := t.ids[tc.Handle]; !ok {
-			if len(t.ids) == 0 {
+		if _, ok := t.active[tc.Handle]; !ok {
+			if len(t.active) == 0 {
 				t.primary, t.hasPrimary = tc.Handle, true
 			}
-			t.ids[tc.Handle] = t.freeID()
+			t.active[tc.Handle] = gpucontext.PointerEvent{PointerID: t.freeID()}
 		}
-		return t.event(tc, gpucontext.PointerDown, gpucontext.ButtonLeft, true), true
+		ev := t.event(tc, gpucontext.PointerDown, gpucontext.ButtonLeft, true)
+		t.active[tc.Handle] = ev
+		return ev, true
 	case PhaseMoved:
-		if _, ok := t.ids[tc.Handle]; !ok {
+		if _, ok := t.active[tc.Handle]; !ok {
 			return gpucontext.PointerEvent{}, false
 		}
-		return t.event(tc, gpucontext.PointerMove, gpucontext.ButtonNone, true), true
+		ev := t.event(tc, gpucontext.PointerMove, gpucontext.ButtonNone, true)
+		t.active[tc.Handle] = ev
+		return ev, true
 	case PhaseEnded, PhaseCancelled:
-		if _, ok := t.ids[tc.Handle]; !ok {
+		if _, ok := t.active[tc.Handle]; !ok {
 			return gpucontext.PointerEvent{}, false
 		}
 		typ := gpucontext.PointerUp
@@ -105,7 +109,7 @@ func (t *TouchTracker) translate(tc *Touch) (gpucontext.PointerEvent, bool) {
 			typ, button = gpucontext.PointerCancel, gpucontext.ButtonNone
 		}
 		ev := t.event(tc, typ, button, false)
-		delete(t.ids, tc.Handle)
+		delete(t.active, tc.Handle)
 		if t.hasPrimary && tc.Handle == t.primary {
 			t.hasPrimary = false
 		}
@@ -118,23 +122,21 @@ func (t *TouchTracker) translate(tc *Touch) (gpucontext.PointerEvent, bool) {
 // foreground with fingers still down, and returns their cancel events in
 // pointer ID order.
 func (t *TouchTracker) CancelAll() []gpucontext.PointerEvent {
-	if len(t.ids) == 0 {
+	if len(t.active) == 0 {
 		return nil
 	}
-	out := make([]gpucontext.PointerEvent, 0, len(t.ids))
-	for id := 1; len(out) < len(t.ids); id++ {
-		for h, hid := range t.ids {
-			if hid == id {
-				out = append(out, gpucontext.PointerEvent{
-					Type:        gpucontext.PointerCancel,
-					PointerID:   id,
-					PointerType: gpucontext.PointerTypeTouch,
-					IsPrimary:   t.hasPrimary && h == t.primary,
-				})
+	out := make([]gpucontext.PointerEvent, 0, len(t.active))
+	for id := 1; len(out) < len(t.active); id++ {
+		for _, ev := range t.active {
+			if ev.PointerID == id {
+				ev.Type = gpucontext.PointerCancel
+				ev.Pressure, ev.Button, ev.Buttons = 0, gpucontext.ButtonNone, gpucontext.ButtonsNone
+				out = append(out, ev)
+				break
 			}
 		}
 	}
-	clear(t.ids)
+	clear(t.active)
 	t.hasPrimary = false
 	return out
 }
@@ -143,8 +145,8 @@ func (t *TouchTracker) CancelAll() []gpucontext.PointerEvent {
 func (t *TouchTracker) freeID() int {
 	for id := 1; ; id++ {
 		used := false
-		for _, v := range t.ids {
-			if v == id {
+		for _, v := range t.active {
+			if v.PointerID == id {
 				used = true
 				break
 			}
@@ -164,7 +166,7 @@ func (t *TouchTracker) event(tc *Touch, typ gpucontext.PointerEventType, button 
 	}
 	ev := gpucontext.PointerEvent{
 		Type:        typ,
-		PointerID:   t.ids[tc.Handle],
+		PointerID:   t.ID(tc.Handle),
 		X:           tc.X,
 		Y:           tc.Y,
 		Width:       size,

@@ -351,12 +351,12 @@ func TestAndroidStateKeyInput(t *testing.T) {
 func TestAndroidStateMotionInput(t *testing.T) {
 	s, _ := newTestAndroid(t)
 	s.winID = 3
-	var tr android.MotionTranslator
+
 	down := &android.MotionEvent{
 		Action: android.MotionActionDown, Source: android.SourceTouchscreen,
 		Pointers: []android.Pointer{{ID: 0, X: 420, Y: 840, Pressure: 1, ToolType: android.ToolTypeFinger}},
 	}
-	if !s.motionInput(down, &tr) {
+	if !s.motionInput(down) {
 		t.Error("touch not handled")
 	}
 	evs := drain(s)
@@ -365,7 +365,7 @@ func TestAndroidStateMotionInput(t *testing.T) {
 	}
 	cancel := *down
 	cancel.Action = android.MotionActionCancel
-	s.motionInput(&cancel, &tr)
+	s.motionInput(&cancel)
 	evs = drain(s)
 	if !sameTypes(evs, EventPointerUp) || evs[0].Pointer.Type != gpucontext.PointerCancel {
 		t.Errorf("cancel %+v", evs)
@@ -375,7 +375,7 @@ func TestAndroidStateMotionInput(t *testing.T) {
 		Action: android.MotionActionScroll, Source: android.SourceMouse,
 		Pointers: []android.Pointer{{ID: 0, X: 10, Y: 10, ToolType: android.ToolTypeMouse, VScroll: 1}},
 	}
-	s.motionInput(wheel, &tr)
+	s.motionInput(wheel)
 	evs = drain(s)
 	if len(evs) == 0 || evs[len(evs)-1].Type != EventScroll {
 		t.Errorf("wheel %v", eventTypes(evs))

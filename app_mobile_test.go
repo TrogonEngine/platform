@@ -52,7 +52,12 @@ func TestApp_SuspendResumeLowMemory(t *testing.T) {
 	}
 	app.classifyEvent(&platform.Event{Type: platform.EventLowMemory}, nil, nil)
 	app.invalidator.Consume()
+	resumed := time.Now()
+	app.lastFrame = resumed.Add(-time.Hour)
 	app.classifyEvent(&platform.Event{Type: platform.EventResumed, WindowID: id}, nil, nil)
+	if app.lastFrame.Before(resumed) {
+		t.Fatal("first delta still includes time in background")
+	}
 	if app.Lifecycle() != AppRunning {
 		t.Fatalf("lifecycle after resume = %v", app.Lifecycle())
 	}

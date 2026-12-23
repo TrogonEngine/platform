@@ -82,7 +82,7 @@ type ndkFuncs struct {
 	queueAttach, queueDetach, queueGetEvent, queuePreDispatch, queueFinish cfn
 
 	// AInputEvent, AKeyEvent
-	eventType, eventSource                                                     cfn
+	eventType, eventSource, eventDevice                                        cfn
 	keyAction, keyCode, keyMeta, keyFlags, keyRepeat, keyTime                  cfn
 	motionAction, motionButtons, motionMeta, motionTime, motionCount, motionID cfn
 	motionTool, motionX, motionY, motionPressure, motionTouchMajor, motionAxis cfn
@@ -142,6 +142,7 @@ func loadNDK() error {
 
 		{a, &n.eventType, "AInputEvent_getType", tI32, []*types.TypeDescriptor{tPtr}},
 		{a, &n.eventSource, "AInputEvent_getSource", tI32, []*types.TypeDescriptor{tPtr}},
+		{a, &n.eventDevice, "AInputEvent_getDeviceId", tI32, []*types.TypeDescriptor{tPtr}},
 		{a, &n.keyAction, "AKeyEvent_getAction", tI32, []*types.TypeDescriptor{tPtr}},
 		{a, &n.keyCode, "AKeyEvent_getKeyCode", tI32, []*types.TypeDescriptor{tPtr}},
 		{a, &n.keyMeta, "AKeyEvent_getMetaState", tI32, []*types.TypeDescriptor{tPtr}},

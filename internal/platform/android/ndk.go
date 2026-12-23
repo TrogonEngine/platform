@@ -76,6 +76,14 @@ const (
 	AxisPressure = 2
 	AxisVScroll  = 9
 	AxisHScroll  = 10
+	AxisZ        = 11
+	AxisRZ       = 14
+	AxisHatX     = 15
+	AxisHatY     = 16
+	AxisLTrigger = 17
+	AxisRTrigger = 18
+	AxisGas      = 22
+	AxisBrake    = 23
 	AxisTilt     = 25
 )
 

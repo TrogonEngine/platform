@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -148,7 +149,8 @@ type RenderTarget struct {
 	hasPendingClear   bool
 
 	// VSync preference for this window
-	vsync bool
+	vsync           bool
+	swapchainPacing bool
 
 	// transparent requests CompositeAlphaModePremultiplied for this surface
 	// when the adapter advertises support (ADR-060, gogpu#361).
@@ -383,10 +385,11 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 		requiredFeatures: cfg.RequiredFeatures,
 	}
 	r.primary = &RenderTarget{
-		renderer:    r,
-		platWindow:  platWin,
-		vsync:       cfg.VSync,
-		transparent: cfg.Transparent,
+		renderer:        r,
+		platWindow:      platWin,
+		vsync:           cfg.VSync,
+		swapchainPacing: cfg.ContinuousRender && cfg.SwapchainPacing,
+		transparent:     cfg.Transparent,
 	}
 
 	// Phase 1: Create GPU instance with backend mask (may include multiple backends).
@@ -413,21 +416,12 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 		r.selectCanvasFormat(r.adapter.GetSurfaceCapabilities(r.primary.surface))
 	}
 
-	if cfg.ScRGB {
-		caps := r.adapter.GetSurfaceCapabilities(r.primary.surface)
-		supported := false
-		if caps != nil && cfg.GraphicsAPI == types.GraphicsAPIVulkan {
-			for _, f := range caps.Formats {
-				if f == gputypes.TextureFormatRGBA16Float {
-					supported = true
-					break
-				}
-			}
+	if cfg.ScRGB || cfg.HDR10 {
+		format, err := hdrSurfaceFormat(cfg, r.adapter.GetSurfaceCapabilities(r.primary.surface))
+		if err != nil {
+			return r, err
 		}
-		if !supported {
-			return r, fmt.Errorf("gogpu: Vulkan scRGB surface unavailable")
-		}
-		r.surfaceFormat, r.primary.format = gputypes.TextureFormatRGBA16Float, gputypes.TextureFormatRGBA16Float
+		r.surfaceFormat, r.primary.format = format, format
 	}
 	// Phase 4: Configure surface dimensions.
 	if err := r.configureSurface(r.primary); err != nil {
@@ -435,6 +429,22 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 	}
 
 	return r, nil
+}
+
+// The Vulkan backend only advertises the format paired with its required
+// colour space. Reject a different mode even if both use HDR pixels.
+func hdrSurfaceFormat(cfg *Config, caps *wgpu.SurfaceCapabilities) (gputypes.TextureFormat, error) {
+	if cfg.ScRGB == cfg.HDR10 {
+		return gputypes.TextureFormatUndefined, fmt.Errorf("gogpu: select exactly one HDR surface encoding")
+	}
+	format, name := gputypes.TextureFormatRGBA16Float, "scRGB"
+	if cfg.HDR10 {
+		format, name = gputypes.TextureFormatRGB10A2Unorm, "HDR10"
+	}
+	if cfg.GraphicsAPI != types.GraphicsAPIVulkan || caps == nil || !slices.Contains(caps.Formats, format) {
+		return gputypes.TextureFormatUndefined, fmt.Errorf("gogpu: Vulkan %s surface unavailable", name)
+	}
+	return format, nil
 }
 
 // The browser adapter lists navigator.gpu.getPreferredCanvasFormat first.
@@ -1199,6 +1209,9 @@ func syncFrameForPresent(ws *RenderTarget) presentationSyncAttempt {
 	}
 	force := ws.presentationSyncRequested
 	if syncer, ok := ws.platWindow.(platform.PresentationSyncer); ok {
+		if ws.swapchainPacing && !force {
+			return presentationSyncAttempt{}
+		}
 		prepared := syncer.PrepareFrameSync(force)
 		if prepared {
 			markSecondaryFrameGatePending(ws)

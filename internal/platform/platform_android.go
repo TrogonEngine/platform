@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gogpu/gpucontext"
+	"github.com/trogonengine/platform/internal/gamepad"
 	"github.com/trogonengine/platform/internal/platform/android"
 )
 
@@ -49,6 +50,8 @@ func newPlatformManager() PlatformManager { return &androidPlatform{s: theAndroi
 // NativeActivity (a plain executable, a test binary).
 var errNoActivity = errors.New("android: no NativeActivity; build the app with -buildmode=c-shared " +
 	"and start it from an APK whose manifest uses android.app.NativeActivity")
+
+func (p *androidPlatform) GamepadBackend() gamepad.Backend { return &p.s.pads }
 
 func (p *androidPlatform) Init() error {
 	p.s.mu.Lock()
