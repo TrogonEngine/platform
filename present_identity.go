@@ -2,6 +2,7 @@ package gogpu
 
 import (
 	"github.com/gogpu/gputypes"
+	wgpu "github.com/trogonengine/gpu"
 )
 
 // Identity present on CPU adapters (P1-PRESENT-002).
@@ -89,7 +90,7 @@ func (r *Renderer) presentIdentityFrame(ws *RenderTarget) {
 	}
 	if tex.texture != nil {
 		var presentErr error
-		err := r.visitIdentityPixels(tex, func(pixels []byte) {
+		err := r.visitIdentityPixels(tex, &ws.identityStaging, func(pixels []byte) {
 			// Width and height equal the surface's (canDeferIdentityPresent).
 			presentErr = ws.presentPixels(pixels, ws.width, ws.height)
 		})
@@ -111,10 +112,10 @@ func (r *Renderer) presentIdentityFrame(ws *RenderTarget) {
 // visitIdentityPixels reads tex back and calls visit once with its tightly
 // packed, premultiplied RGBA: the bytes the textured-quad shader would write
 // at alpha 1. visit must not keep or change them. It is not called when the
-// readback fails.
-func (r *Renderer) visitIdentityPixels(tex *Texture, visit func(pixels []byte)) error {
+// readback fails. keep is readbackTexture's.
+func (r *Renderer) visitIdentityPixels(tex *Texture, keep **wgpu.Buffer, visit func(pixels []byte)) error {
 	w, h := tex.width, tex.height
-	return r.readbackTexture(tex.texture, w, h, "PresentTexture", func(raw []byte, rowBytes int) {
+	return r.readbackTexture(tex.texture, w, h, "PresentTexture", keep, func(raw []byte, rowBytes int) {
 		if rowBytes == w*4 && tex.premultiplied {
 			// The staging buffer already holds those bytes.
 			visit(raw[:w*h*4])
