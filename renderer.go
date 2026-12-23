@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -417,16 +418,7 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 
 	if cfg.ScRGB {
 		caps := r.adapter.GetSurfaceCapabilities(r.primary.surface)
-		supported := false
-		if caps != nil && cfg.GraphicsAPI == types.GraphicsAPIVulkan {
-			for _, f := range caps.Formats {
-				if f == gputypes.TextureFormatRGBA16Float {
-					supported = true
-					break
-				}
-			}
-		}
-		if !supported {
+		if !supportsScRGB(cfg.GraphicsAPI, caps) {
 			return r, fmt.Errorf("gogpu: Vulkan scRGB surface unavailable")
 		}
 		r.surfaceFormat, r.primary.format = gputypes.TextureFormatRGBA16Float, gputypes.TextureFormatRGBA16Float
@@ -437,6 +429,11 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 	}
 
 	return r, nil
+}
+
+func supportsScRGB(api types.GraphicsAPI, caps *wgpu.SurfaceCapabilities) bool {
+	return api == types.GraphicsAPIVulkan && caps != nil &&
+		slices.Contains(caps.Formats, gputypes.TextureFormatRGBA16Float)
 }
 
 // The browser adapter lists navigator.gpu.getPreferredCanvasFormat first.

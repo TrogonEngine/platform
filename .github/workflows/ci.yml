@@ -17,6 +17,7 @@ env:
   GOTOOLCHAIN: local
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
