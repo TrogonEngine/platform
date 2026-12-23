@@ -37,6 +37,10 @@ func TestDropTargetThroughDoDragDrop(t *testing.T) {
 		t.Skip("RegisterDragDrop failed")
 	}
 	w.Show()
+	// Another program's window may cover this one, as the terminal of the CI
+	// runner does: DoDragDrop would then get no input and wait for ever.
+	const topmost = ^uintptr(0) // HWND_TOPMOST
+	procSetWindowPos.Call(uintptr(w.hwnd), topmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 	// Drain the window creation events before simulating a drag.
 	for e := p.PollEvents(); e.Type != EventNone; {
 		e = p.PollEvents()
@@ -51,6 +55,16 @@ func TestDropTargetThroughDoDragDrop(t *testing.T) {
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&at)))
 	if at != center {
 		t.Skipf("cannot place the cursor over the window (at %v, want %v)", at, center)
+	}
+	// WindowFromPoint takes the point by value: in one register on 64-bit
+	// Windows, in two stack slots on x86.
+	arg := []uintptr{uintptr(uint32(at.x)), uintptr(uint32(at.y))}
+	if unsafe.Sizeof(arg[0]) == 8 {
+		arg = []uintptr{uintptr(uint64(uint32(at.x)) | uint64(uint32(at.y))<<32)}
+	}
+	under, _, _ := user32.NewProc("WindowFromPoint").Call(arg...)
+	if under != uintptr(w.hwnd) {
+		t.Skipf("another window (%#x) covers the test window", under)
 	}
 
 	paths := []string{`C:\dropped.txt`}
