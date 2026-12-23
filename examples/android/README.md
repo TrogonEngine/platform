@@ -1,8 +1,8 @@
 # Android example
 
-The smallest app for the Android backend: the screen's color follows your
-finger, the lifecycle and `assets/hello.txt` are logged to logcat, and Back
-quits. On the desktop the same program opens a window.
+Move a finger or the left stick of a controller to change the screen color.
+Logcat shows lifecycle changes, controller events and `assets/hello.txt`.
+Press Back to quit. On the desktop the same program opens a window.
 
 ```sh
 ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/<version> \

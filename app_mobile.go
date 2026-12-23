@@ -1,8 +1,12 @@
 package gogpu
 
-import "github.com/trogonengine/platform/internal/platform"
+import (
+	"time"
 
-// Mobile lifecycle (ADR-026). Android sends these events; desktop platforms
+	"github.com/trogonengine/platform/internal/platform"
+)
+
+// Mobile lifecycle (ADR-026). Android and iOS send these events. Desktops
 // never do. The native window of a mobile app comes and goes while the app
 // runs: the GPU surface is released when it goes and rebuilt when it comes
 // back, on the render thread, while the device, pipelines and resources
@@ -17,6 +21,8 @@ func (a *App) handleLifecycleEvent(event *platform.Event) {
 			a.onSuspended()
 		}
 	case platform.EventResumed:
+		// The suspended interval must not advance the first simulation tick.
+		a.lastFrame = time.Now()
 		a.lifecycle = AppRunning
 		if a.onResumed != nil {
 			a.onResumed()

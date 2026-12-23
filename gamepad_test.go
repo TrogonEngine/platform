@@ -196,3 +196,29 @@ func TestAddGamepadMappings(t *testing.T) {
 		t.Errorf("%v, %d mappings", err, app.gamepadMappings.Len())
 	}
 }
+
+type nativePadManager struct {
+	queuedManager
+	pad gamepad.Android
+}
+
+func (m *nativePadManager) GamepadBackend() gamepad.Backend { return &m.pad }
+
+func TestGamepadNativeProvider(t *testing.T) {
+	m := new(nativePadManager)
+	app := &App{config: DefaultConfig().WithGamepads(true), manager: m}
+	app.startGamepads()
+	defer app.stopGamepads()
+	if !m.pad.Axes(1, gamepad.AndroidAxes{X: .25}) {
+		t.Fatal("provider not started")
+	}
+	app.pollGamepads()
+	id, ok := app.Gamepads().First()
+	if !ok {
+		t.Fatal("no pad in input state")
+	}
+	s, _ := app.Gamepads().State(id)
+	if s.Axis(input.GamepadAxisLeftX) != .25 {
+		t.Fatal("missing stick", s)
+	}
+}

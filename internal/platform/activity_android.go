@@ -15,6 +15,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/trogonengine/platform/internal/gamepad"
 	"github.com/trogonengine/platform/internal/platform/android"
 	"golang.org/x/sys/unix"
 )
@@ -240,6 +241,7 @@ func (s *androidState) startInput(queue uintptr) {
 	defer currentInput.Unlock()
 	if currentInput.t != nil {
 		currentInput.t.halt()
+		s.inputDetached()
 	}
 	t := &inputThread{queue: queue, done: make(chan struct{})}
 	ready := make(chan struct{})
@@ -255,6 +257,7 @@ func (s *androidState) stopInput(queue uintptr) {
 	defer currentInput.Unlock()
 	if t := currentInput.t; t != nil && t.queue == queue {
 		t.halt()
+		s.inputDetached()
 		currentInput.t = nil
 	}
 }
@@ -277,7 +280,6 @@ func (t *inputThread) run(s *androidState, ready chan<- struct{}) {
 	t.looper.Store(looper)
 	close(ready)
 
-	var tr android.MotionTranslator
 	evp := new(uintptr) // AInputEvent* out-parameter, pinned for the thread
 	var pin runtime.Pinner
 	pin.Pin(evp)
@@ -295,7 +297,7 @@ func (t *inputThread) run(s *androidState, ready chan<- struct{}) {
 			if ndk.queuePreDispatch.i32(t.queue, ev) != 0 {
 				continue // the IME takes it first; it comes back if unused
 			}
-			handled := s.handleInput(ev, &tr)
+			handled := s.handleInput(ev)
 			h := uintptr(0)
 			if handled {
 				h = 1
@@ -308,13 +310,32 @@ func (t *inputThread) run(s *androidState, ready chan<- struct{}) {
 
 // handleInput reads one input event, queues what it becomes and reports
 // whether the app took it.
-func (s *androidState) handleInput(ev uintptr, tr *android.MotionTranslator) bool {
+func (s *androidState) handleInput(ev uintptr) bool {
 	switch ndk.eventType.i32(ev) {
 	case android.InputEventTypeKey:
-		return s.keyInput(readKeyEvent(ev))
+		key := readKeyEvent(ev)
+		if s.controllerKey(ndk.eventDevice.i32(ev), key) {
+			return true
+		}
+		return s.keyInput(key)
 	case android.InputEventTypeMotion:
+		if ndk.eventSource.i32(ev)&android.SourceJoystick == android.SourceJoystick {
+			if ndk.motionAction.i32(ev)&android.MotionActionMask == android.MotionActionCancel {
+				return s.pads.Cancel(ndk.eventDevice.i32(ev))
+			}
+			if ndk.motionCount.ptr(ev) == 0 {
+				return false
+			}
+			axis := func(code uintptr) float32 { return ndk.motionAxis.f32(ev, code, 0) }
+			return s.controllerAxes(ndk.eventDevice.i32(ev), gamepad.AndroidAxes{
+				X: axis(android.AxisX), Y: axis(android.AxisY), Z: axis(android.AxisZ), RZ: axis(android.AxisRZ),
+				Left:  max(axis(android.AxisLTrigger), axis(android.AxisBrake)),
+				Right: max(axis(android.AxisRTrigger), axis(android.AxisGas)),
+				HatX:  axis(android.AxisHatX), HatY: axis(android.AxisHatY),
+			})
+		}
 		me := readMotionEvent(ev)
-		return s.motionInput(&me, tr)
+		return s.motionInput(&me)
 	}
 	return false
 }

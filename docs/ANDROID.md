@@ -48,6 +48,7 @@ file is left out); only the APK build needs the NDK.
 | Surface loss | `onNativeWindowDestroyed` sends `EventSurfaceDestroyed` and blocks until the app has released the GPU surface on the render thread (`SurfaceReleaser`), at most 3 s. A new window sends `EventSurfaceCreated`; the surface is rebuilt and `OnSurfaceAvailable` fires. Device, pipelines and textures stay. |
 | Rotation | The manifest's `configChanges` keeps the activity; the window is resized and the usual resize events follow. A recreated activity (changes the manifest leaves out) joins the running app. |
 | Touch | `AInputQueue` on its own thread and looper. Multi-touch as pointer events with stable IDs (Android ID + 1), the first finger primary; cancel as `PointerCancel`. Mouse buttons, hover, wheel (`ScrollDeltaLine`), stylus and eraser. Positions in DIP. |
+| Gamepads | Enable `WithGamepads(true)` to use the NativeActivity queue. Each device joins on first input. Face buttons, shoulders, thumb clicks, start/select, D-pad hats, two sticks and analog or digital triggers report through `App.Gamepads` and `OnGamepad`. Focus loss, suspension and queue loss clear held controls. The next input gets a fresh ID. |
 | Keys | Key codes to `gpucontext.Key`, meta state to modifiers, a US-layout fallback for `EventChar` and layout text. Volume, media, call and power keys also reach the system. |
 | Back | `KeyBrowserBack` press and release, then a close request: the window's close handler can veto it (`app.PrimaryWindow().SetOnClose`). Accepted, the app ends. |
 | Soft keyboard | `App.SetIMEEnabled(true/false)` shows and hides it (`ANativeActivity_showSoftInput`). |
@@ -55,6 +56,12 @@ file is left out); only the APK build needs the NDK.
 | Files | `HOME`, `FILESDIR` and `TMPDIR` point into the app's internal storage, so `os.UserConfigDir` and `os.CreateTemp` work. |
 | Assets | `gogpu.PackagedAssets()` is an `fs.FS` over the APK's `assets/` (AAssetManager). A `.pak` there loads with `fs.ReadFile` and `assets.OpenPakBytes`. |
 | Fullscreen | `SetFullscreen` sets `FLAG_FULLSCREEN` (status bar hidden). |
+
+## Check input and lifecycle
+
+Run `sh tools/check-mobile.sh` from the platform module. It exercises controller translation and interruption handling on the host, then cross-builds Android and iOS arm64 libraries without native entry points. The [Android NDK input reference](https://developer.android.com/ndk/reference/group/input) defines the device IDs, axes and button codes used by the adapter.
+
+The [example](../examples/android/main.go) changes the clear color with a finger or the left stick. On a device, hold a finger and a controller button while switching apps. Returning should leave no held button or active drag. The next touch starts a new gesture and the simulation clock excludes time spent suspended.
 
 ## Building an APK
 
@@ -94,7 +101,7 @@ arm64-v8a`). Step 1 is untested: there was no NDK.
   run time: all through JNI. Safe-area insets are public as
   `Window.SafeArea` (from the content rectangle).
 - Saved instance state (`onSaveInstanceState` returns none).
-- Gamepads (`AInputEvent` joystick axes and buttons go to the system now).
+- Gamepad vibration, model-specific layouts and unplug notifications during active play. A joystick cancel releases that controller’s controls. Silent disconnections persist until focus, queue or surface loss.
 - Audio: the `sound` package has no AAudio backend.
 - History samples of a move (`AMotionEvent_getHistorical*`) are not read.
 - Packaging in the SDK: `trogon`'s `packaging/desktop.py` knows desktops only.

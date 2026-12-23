@@ -75,6 +75,9 @@ type Config struct {
 	PreferCanvasFormat bool
 	// ScRGB requires a Vulkan surface with linear extended sRGB support.
 	ScRGB bool
+	// HDR10 requires a Vulkan RGB10A2 surface with BT.2020 primaries and
+	// the PQ transfer function. Select at most one of HDR10 and ScRGB.
+	HDR10 bool
 
 	// Fullscreen starts in fullscreen mode.
 	Fullscreen bool
@@ -183,9 +186,9 @@ type Config struct {
 	// On X11: set via _NET_WM_ICON. On Windows/macOS: no-op (icons come from app resources).
 	Icon image.Image
 
-	// Gamepads makes the app find and read gamepads: evdev on Linux, XInput
-	// on Windows, the Gamepad API in a browser (none on macOS yet). Their
-	// state is in App.Gamepads and their events come from PollGamepadEvent
+	// Gamepads reads controllers through evdev on Linux, XInput on Windows,
+	// NativeActivity on Android or the browser Gamepad API. Controller
+	// state is in App.Gamepads and events come from PollGamepadEvent
 	// and OnGamepad. Off by default, so an app that does not use pads never
 	// opens an input device.
 	Gamepads bool

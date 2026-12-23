@@ -98,6 +98,12 @@ func (a *App) startGamepads() {
 	if !a.config.Gamepads || a.gamepads != nil {
 		return
 	}
+	// NativeActivity receives gamepad events on the same queue as
+	// touch and keyboard input. Use its backend instead of Linux evdev.
+	if m, ok := a.manager.(interface{ GamepadBackend() gamepad.Backend }); ok {
+		a.startGamepadBackend(m.GamepadBackend())
+		return
+	}
 	if a.gamepadMappings == nil {
 		a.gamepadMappings = gamepad.BuiltinMappings()
 	}

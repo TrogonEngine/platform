@@ -1,6 +1,5 @@
-// Command android is the smallest Trogon Engine app for Android. It clears
-// the screen to a color that follows the last touch, logs the lifecycle and a
-// file packaged in the APK to logcat, and quits on Back.
+// Command android sets the screen color from touch or a controller, logs
+// the lifecycle and a file packaged in the APK, and quits on Back.
 //
 // It is an ordinary gogpu program: on the desktop it opens a window. For
 // Android, build-apk.sh in this directory builds it as a NativeActivity APK
@@ -13,12 +12,13 @@ import (
 
 	"github.com/gogpu/gpucontext"
 	gogpu "github.com/trogonengine/platform"
+	"github.com/trogonengine/platform/input"
 )
 
 func main() {
 	app := gogpu.NewApp(gogpu.DefaultConfig().
 		WithTitle("Trogon on Android").
-		WithSize(480, 800))
+		WithSize(480, 800).WithGamepads(true))
 
 	if assets := gogpu.PackagedAssets(); assets != nil {
 		b, err := fs.ReadFile(assets, "hello.txt")
@@ -29,13 +29,24 @@ func main() {
 	pointers := app.EventSource().(gpucontext.PointerEventSource)
 	pointers.OnPointer(func(ev gpucontext.PointerEvent) {
 		w, h := app.Size()
-		if w > 0 && h > 0 && ev.Type != gpucontext.PointerUp {
+		if w > 0 && h > 0 && ev.Type != gpucontext.PointerUp && ev.Type != gpucontext.PointerCancel {
 			red, green = float32(ev.X/float64(w)), float32(ev.Y/float64(h))
 			app.RequestRedraw()
 		}
 	})
 	app.EventSource().OnKeyPress(func(ev gpucontext.KeyEvent) {
 		log.Printf("key %v mods %v", ev.Key, ev.Mods)
+	})
+	app.OnGamepad(func(e input.GamepadEvent) {
+		if e.Kind == input.GamepadAxisMotion {
+			if state, ok := app.Gamepads().State(e.ID); ok {
+				x, y := state.LeftStick(input.DefaultGamepadDeadzone)
+				red, green = (1+x)*.5, (1+y)*.5
+				app.RequestRedraw()
+			}
+		} else {
+			log.Printf("controller %d event %v button %v", e.ID, e.Kind, e.Button)
+		}
 	})
 	app.OnDraw(func(dc *gogpu.Context) {
 		dc.Clear(red, green, 0.5, 1)
