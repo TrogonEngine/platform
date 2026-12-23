@@ -63,6 +63,10 @@ type Config struct {
 
 	// VSync enables vertical synchronization.
 	VSync bool
+	// SwapchainPacing lets continuous GPU windows rely on acquisition
+	// and presentation for pacing instead of additionally waiting on a
+	// compositor frame callback. Explicit sync requests still take priority.
+	SwapchainPacing bool
 
 	// PreferCanvasFormat lets browser WebGPU select its preferred 8-bit
 	// canvas format to avoid presentation copies. Enable only when all

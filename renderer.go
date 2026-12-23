@@ -148,7 +148,8 @@ type RenderTarget struct {
 	hasPendingClear   bool
 
 	// VSync preference for this window
-	vsync bool
+	vsync           bool
+	swapchainPacing bool
 
 	// transparent requests CompositeAlphaModePremultiplied for this surface
 	// when the adapter advertises support (ADR-060, gogpu#361).
@@ -383,10 +384,11 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error
 		requiredFeatures: cfg.RequiredFeatures,
 	}
 	r.primary = &RenderTarget{
-		renderer:    r,
-		platWindow:  platWin,
-		vsync:       cfg.VSync,
-		transparent: cfg.Transparent,
+		renderer:        r,
+		platWindow:      platWin,
+		vsync:           cfg.VSync,
+		swapchainPacing: cfg.ContinuousRender && cfg.SwapchainPacing,
+		transparent:     cfg.Transparent,
 	}
 
 	// Phase 1: Create GPU instance with backend mask (may include multiple backends).
@@ -1199,6 +1201,9 @@ func syncFrameForPresent(ws *RenderTarget) presentationSyncAttempt {
 	}
 	force := ws.presentationSyncRequested
 	if syncer, ok := ws.platWindow.(platform.PresentationSyncer); ok {
+		if ws.swapchainPacing && !force {
+			return presentationSyncAttempt{}
+		}
 		prepared := syncer.PrepareFrameSync(force)
 		if prepared {
 			markSecondaryFrameGatePending(ws)
