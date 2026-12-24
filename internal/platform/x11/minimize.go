@@ -106,10 +106,17 @@ func (p *Platform) handlePropertyNotify(w *x11Window, e *PropertyNotifyEvent) Pl
 func (p *Platform) noteNetWMState(w *x11Window, data []byte) {
 	bo := p.conn.byteOrder
 	fullscreen := atomListHas(bo, data, p.atoms.NetWMStateFullscreen)
-	maximized := atomListHas(bo, data, p.atoms.NetWMStateMaximizedVert) &&
-		atomListHas(bo, data, p.atoms.NetWMStateMaximizedHorz)
+	maximized := netWMStateMaximized(bo, data, p.atoms)
 	w.eventMu.Lock()
 	w.fullscreen = fullscreen
 	w.maximized = maximized
 	w.eventMu.Unlock()
+}
+
+// netWMStateMaximized reports whether an EWMH _NET_WM_STATE atom list holds
+// both maximized atoms: the window is maximized only when it is maximized
+// along both axes.
+func netWMStateMaximized(bo ByteOrder, data []byte, atoms *StandardAtoms) bool {
+	return atomListHas(bo, data, atoms.NetWMStateMaximizedVert) &&
+		atomListHas(bo, data, atoms.NetWMStateMaximizedHorz)
 }

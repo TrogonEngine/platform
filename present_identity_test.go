@@ -3,6 +3,7 @@ package gogpu
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/gogpu/gputypes"
@@ -12,7 +13,7 @@ import (
 // newIdentityPresentTarget returns a software renderer whose primary target
 // is a configured headless BGRA8 surface of w×h (gogpu's surface format), so
 // a frame runs through the same BeginFrame/EndFrame path as a window.
-func newIdentityPresentTarget(t *testing.T, w, h uint32) (*Renderer, *RenderTarget, *Context) {
+func newIdentityPresentTarget(t testing.TB, w, h uint32) (*Renderer, *RenderTarget, *Context) {
 	t.Helper()
 	r, err := NewHeadlessRenderer()
 	if err != nil {
@@ -41,7 +42,7 @@ func newIdentityPresentTarget(t *testing.T, w, h uint32) (*Renderer, *RenderTarg
 }
 
 // newTestTexture uploads w×h RGBA pixels as a gogpu texture.
-func newTestTexture(t *testing.T, r *Renderer, w, h int, pix []byte, premultiplied bool) *Texture {
+func newTestTexture(t testing.TB, r *Renderer, w, h int, pix []byte, premultiplied bool) *Texture {
 	t.Helper()
 	opts := DefaultTextureOptions()
 	opts.Premultiplied = premultiplied
@@ -132,6 +133,114 @@ func TestPresentTextureIdentityPremultipliesStraightAlpha(t *testing.T) {
 
 	if got := readSurface(t, ws); !bytes.Equal(got, want) {
 		t.Errorf("surface pixels = %v, want %v", got, want)
+	}
+}
+
+// TestPresentTextureIdentityAcrossFrames: rows that fill the staging buffer
+// (64 pixels wide), padded rows and straight alpha all present the texture's
+// current pixels every frame, also after an update.
+func TestPresentTextureIdentityAcrossFrames(t *testing.T) {
+	for _, w := range []int{3, 63, 64, 65, 128} {
+		for _, premultiplied := range []bool{true, false} {
+			t.Run(fmt.Sprintf("width %d premultiplied %v", w, premultiplied), func(t *testing.T) {
+				const h = 3
+				r, ws, ctx := newIdentityPresentTarget(t, uint32(w), h)
+				pix := patternRGBA(w, h)
+				tex := newTestTexture(t, r, w, h, pix, premultiplied)
+				for frame := range 3 {
+					for i := range pix {
+						if i%4 != 3 { // alpha stays, colors stay at most alpha
+							pix[i] = byte(int(pix[i]) * (3 - frame) / 3)
+						}
+					}
+					if err := tex.UpdateData(pix); err != nil {
+						t.Fatalf("UpdateData: %v", err)
+					}
+					want := bytes.Clone(pix)
+					if !premultiplied {
+						for i := range want {
+							if i%4 != 3 {
+								want[i] = byte((int(pix[i])*int(pix[i|3]) + 127) / 255)
+							}
+						}
+					}
+
+					ws.prepareLazyAcquire()
+					if err := ctx.PresentTexture(tex); err != nil {
+						t.Fatalf("PresentTexture: %v", err)
+					}
+					r.endFrameForSurface(ws)
+					ws.resetLazyState()
+
+					if r.texQuadPipelineInited {
+						t.Fatal("identity frame ran the textured-quad pipeline")
+					}
+					if got := readSurface(t, ws); !bytes.Equal(got, want) {
+						t.Fatalf("frame %d: surface pixels differ from the texture's", frame)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestPresentTextureIdentityReusesPixels: a window's worth of pixels is not
+// allocated every frame, and not at all when the staging rows are packed.
+func TestPresentTextureIdentityReusesPixels(t *testing.T) {
+	r, ws, ctx := newIdentityPresentTarget(t, 65, 2)
+	tex := newTestTexture(t, r, 65, 2, patternRGBA(65, 2), true)
+	present := func(tex *Texture) {
+		t.Helper()
+		ws.prepareLazyAcquire()
+		if err := ctx.PresentTexture(tex); err != nil {
+			t.Fatalf("PresentTexture: %v", err)
+		}
+		r.endFrameForSurface(ws)
+		ws.resetLazyState()
+	}
+	present(tex)
+	if len(tex.identityPixels) != 65*2*4 {
+		t.Fatalf("padded rows: buffer of %d bytes, want %d", len(tex.identityPixels), 65*2*4)
+	}
+	first, staging := &tex.identityPixels[0], ws.identityStaging
+	present(tex)
+	if staging == nil || ws.identityStaging != staging {
+		t.Error("the second frame did not reuse the staging buffer")
+	}
+	if &tex.identityPixels[0] != first {
+		t.Error("the second frame allocated a new pixel buffer")
+	}
+	tex.Destroy()
+	if tex.identityPixels != nil {
+		t.Error("Destroy kept the pixel buffer")
+	}
+
+	r, ws, ctx = newIdentityPresentTarget(t, 64, 2)
+	packed := newTestTexture(t, r, 64, 2, patternRGBA(64, 2), true)
+	present(packed)
+	if packed.identityPixels != nil {
+		t.Error("packed premultiplied rows were copied before presenting")
+	}
+}
+
+// BenchmarkPresentTextureIdentity is a frame that shows one full-window
+// texture on the software backend.
+func BenchmarkPresentTextureIdentity(b *testing.B) {
+	for _, size := range [][2]int{{1280, 720}, {1366, 768}, {1920, 1080}} {
+		w, h := size[0], size[1]
+		b.Run(fmt.Sprintf("%dx%d", w, h), func(b *testing.B) {
+			r, ws, ctx := newIdentityPresentTarget(b, uint32(w), uint32(h))
+			tex := newTestTexture(b, r, w, h, patternRGBA(w, h), true)
+			b.ReportAllocs()
+			for b.Loop() {
+				ws.prepareLazyAcquire()
+				if err := ctx.PresentTexture(tex); err != nil {
+					b.Fatal(err)
+				}
+				r.endFrameForSurface(ws)
+				ws.resetLazyState()
+			}
+		})
 	}
 }
 

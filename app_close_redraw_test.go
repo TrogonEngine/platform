@@ -22,7 +22,6 @@ func TestApp_RunMainLoop_IgnoresPlatformShouldClose(t *testing.T) {
 		renderLoop:    &mockRenderLoop{},
 		platWindow:    &closeRequestedWindow{},
 		windowManager: newWindowManager(),
-		animations:    &AnimationController{},
 		inputState:    input.New(),
 		config:        Config{ContinuousRender: true},
 		lastFrame:     time.Now(),
@@ -54,7 +53,6 @@ func TestApp_RunFrame_KeepsRedrawRequestedWhileGated(t *testing.T) {
 		renderLoop:    &mockRenderLoop{},
 		platWindow:    win,
 		windowManager: newWindowManager(),
-		animations:    &AnimationController{},
 		lastFrame:     time.Now(),
 	}
 	app.running.Store(true)
@@ -108,5 +106,21 @@ func TestApp_WindowCloseEvent_ForcedIgnoresVeto(t *testing.T) {
 	}
 	if app.running.Load() {
 		t.Error("forced close of the primary window left the app running")
+	}
+}
+
+func TestNativeCloseApprovalIsFinal(t *testing.T) {
+	app, pid := newVetoingApp(t)
+	calls := 0
+	app.primaryWindow.SetOnClose(func() bool {
+		calls++
+		return calls == 1
+	})
+	if !app.primaryWindow.safeOnClose() {
+		t.Fatal("native close rejected")
+	}
+	app.windowCloseEvent(&platform.Event{Type: platform.EventClose, WindowID: pid, CloseApproved: true})
+	if calls != 1 || app.primaryWindow != nil || !app.running.Load() {
+		t.Fatalf("approved close: %d callbacks, window kept %v, running %v", calls, app.primaryWindow != nil, app.running.Load())
 	}
 }

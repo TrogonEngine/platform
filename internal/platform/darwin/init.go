@@ -1,4 +1,4 @@
-//go:build darwin
+//go:build darwin && !ios
 
 package darwin
 
@@ -21,6 +21,9 @@ import "runtime"
 // - Ebitengine: https://ebitengine.org
 // - Fyne: https://fyne.io
 // - go-gl/glfw: https://github.com/go-gl/glfw
+//
+// Not on iOS: there UIApplicationMain owns the main thread and the app's
+// main runs in a goroutine of its own (internal/platform's uikit_ios.go).
 //
 // Note: This lock is permanent for the lifetime of the program.
 // User callbacks (OnDraw, OnUpdate) will also execute on the main thread.

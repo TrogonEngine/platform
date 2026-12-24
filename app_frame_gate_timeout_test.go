@@ -64,7 +64,6 @@ func TestApp_RunFrame_FrameGateTimesOutWhileHidden(t *testing.T) {
 		renderLoop:    &mockRenderLoop{},
 		platWindow:    win,
 		windowManager: newWindowManager(),
-		animations:    &AnimationController{},
 		config:        Config{ContinuousRender: true},
 		lastFrame:     time.Now(),
 	}
@@ -98,7 +97,6 @@ func TestApp_RunFrame_FrameGateTimeoutKeepsRedrawPending(t *testing.T) {
 		renderLoop:    &mockRenderLoop{},
 		platWindow:    win,
 		windowManager: newWindowManager(),
-		animations:    &AnimationController{},
 		lastFrame:     time.Now(),
 	}
 	app.running.Store(true)

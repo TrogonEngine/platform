@@ -108,8 +108,8 @@ func cancelPrepared(conns []EventConn) {
 // queue (falling back to wl_display_prepare_read when it has no name yet). The
 // queue-specific variant keeps Mesa's default-queue callbacks out of our read.
 func (h *LibwaylandHandle) PrepareRead() bool {
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 
 	var prepared int32
 	if h.appQueue != 0 {
@@ -124,8 +124,8 @@ func (h *LibwaylandHandle) PrepareRead() bool {
 
 // FlushConn implements EventConn.
 func (h *LibwaylandHandle) FlushConn() error {
-	h.displayMu.Lock()
-	defer h.displayMu.Unlock()
+	h.displayMutex().Lock()
+	defer h.displayMutex().Unlock()
 	return h.flushWithRetry()
 }
 

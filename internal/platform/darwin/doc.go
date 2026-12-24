@@ -2,6 +2,12 @@
 
 // Package darwin implements macOS platform support via Cocoa/AppKit.
 //
+// On iOS (GOOS=ios, which satisfies the darwin constraint) the package
+// loads UIKit instead of AppKit and serves the UIKit backend its
+// Objective-C runtime helpers: ID, Class, SEL, the Send family, class
+// registration and PerformOnMain. Its AppKit code is built there but never
+// called, and it does not lock the main goroutine (init.go).
+//
 // This package provides a pure Go implementation of macOS windowing and
 // Metal surface creation using Objective-C runtime FFI through goffi.
 // No CGO is required.

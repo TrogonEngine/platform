@@ -114,6 +114,9 @@ type Event struct {
 	// destroyed behind the application's back, or the display connection
 	// failed. Close handlers are not consulted.
 	Forced bool
+	// CloseApproved means the native delegate already obtained permission
+	// from the close handler. Normal quit-on-last-window policy still applies.
+	CloseApproved bool
 }
 
 // EventPayload holds the data an Event carries behind a pointer.
@@ -202,6 +205,28 @@ const (
 	EventIMECanceled
 	EventIMEDisabled
 	EventIMEDeleteSurrounding
+
+	// Mobile lifecycle events. Android and iOS send them; desktop
+	// platforms never do.
+
+	// EventSurfaceCreated tells that the window has a native surface again
+	// after an EventSurfaceDestroyed: the GPU surface can be recreated.
+	EventSurfaceCreated
+	// EventSurfaceDestroyed tells that the window's native surface goes
+	// away. The app releases the GPU surface and then calls the window's
+	// SurfaceReleased (see SurfaceReleaser); the OS destroys the native
+	// surface only after that.
+	EventSurfaceDestroyed
+	// EventSuspended tells that the app is no longer visible (Android
+	// onStop) or no longer active (iOS applicationWillResignActive): stop
+	// the game clock and save state.
+	EventSuspended
+	// EventResumed tells that the app is visible again (Android onStart
+	// after a stop) or active again (iOS applicationDidBecomeActive).
+	EventResumed
+	// EventLowMemory tells that the system is short of memory (Android
+	// onLowMemory, iOS applicationDidReceiveMemoryWarning): free caches.
+	EventLowMemory
 )
 
 // PrepareFrameResult contains per-frame surface state from the platform layer.
@@ -455,6 +480,30 @@ type RawMouseMotionController interface {
 	// RawMouseMotionSupported reports whether this window's display server
 	// can deliver raw motion.
 	RawMouseMotionSupported() bool
+}
+
+// SurfaceReleaser is an optional PlatformWindow interface for windows whose
+// native surface can go away while the window lives on (Android, and iOS
+// in the background). The
+// platform sends EventSurfaceDestroyed and holds the native surface until
+// SurfaceReleased is called: the app calls it once nothing uses the GPU
+// surface any more. Calling it with no destruction pending does nothing.
+type SurfaceReleaser interface {
+	SurfaceReleased()
+}
+
+// SafeAreaInsets is the space, in logical DIP, that system UI takes from
+// each edge of a window: status and navigation bars, display cutouts, the
+// home indicator and the on-screen keyboard.
+type SafeAreaInsets struct {
+	Top, Left, Bottom, Right float64
+}
+
+// SafeAreaReporter is an optional PlatformWindow interface for windows that
+// system UI can cover (Android, iOS). A change of the insets arrives as an
+// EventExpose. Windows that don't implement it have no insets.
+type SafeAreaReporter interface {
+	SafeAreaInsets() SafeAreaInsets
 }
 
 // DragResult describes how a drag-and-drop operation ended.

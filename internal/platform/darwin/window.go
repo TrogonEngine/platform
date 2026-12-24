@@ -51,6 +51,12 @@ type Window struct {
 	// fullscreen: toggleFullScreen: needs a visible window.
 	fullscreenOnShow bool
 
+	// fullscreenTarget is the display FullScreenOn enters fullscreen on
+	// once the window has left fullscreen on another one
+	// (hasFullscreenTarget); see didExitFullScreen.
+	fullscreenTarget    uint32
+	hasFullscreenTarget bool
+
 	// screenChangedCh receives a signal when the window moves to a display
 	// with a different backing scale factor (windowDidChangeScreen: delegate).
 	// Capacity 1: rapid transitions are coalesced; consumer need not be realtime.

@@ -7,6 +7,9 @@ import (
 	"image"
 	"math"
 	"os"
+	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -146,7 +149,8 @@ type RenderTarget struct {
 	hasPendingClear   bool
 
 	// VSync preference for this window
-	vsync bool
+	vsync           bool
+	swapchainPacing bool
 
 	// transparent requests CompositeAlphaModePremultiplied for this surface
 	// when the adapter advertises support (ADR-060, gogpu#361).
@@ -206,6 +210,10 @@ type RenderTarget struct {
 	// pixel. Any later work on this surface in the same frame draws it through
 	// the pipeline first (materializeIdentityPresent), so frame order holds.
 	identityPresent *Texture
+
+	// identityStaging is the readback buffer of presentIdentityFrame, kept
+	// from frame to frame: it holds a window's worth of pixels.
+	identityStaging *wgpu.Buffer
 
 	// surfaceExposed records that the surface view or the shared encoder was
 	// handed to code gogpu does not see (Context.SurfaceView, CommandEncoder).
@@ -348,6 +356,9 @@ type Renderer struct {
 	powerPreference  gputypes.PowerPreference
 	optionalFeatures gputypes.Features
 
+	// requiredFeatures are the optional device features Config asked for.
+	requiredFeatures gputypes.Features
+
 	// Primary RenderTarget — backward compatibility for single-window API.
 	// TODO(lifecycle-phase3): remove once all callers use per-window surfaces.
 	primary *RenderTarget
@@ -370,26 +381,19 @@ type Renderer struct {
 	frameStats         frameStatsState
 }
 
-// newRenderer creates and initializes a new renderer.
-//
-// On failure it still returns the renderer, with everything but the instance
-// released: the caller releases the instance (ReleaseInstance) after closing
-// the platform display, as at shutdown.
-func newRenderer(platWin platform.PlatformWindow, cfg *Config) (r *Renderer, err error) {
-	defer func() {
-		if err != nil {
-			r.Destroy()
-		}
-	}()
-	r = &Renderer{
+// newRenderer returns a partial renderer on error for ordered teardown by the caller.
+func newRenderer(platWin platform.PlatformWindow, cfg *Config) (*Renderer, error) {
+	r := &Renderer{
 		powerPreference:  cfg.PowerPreference,
 		optionalFeatures: cfg.OptionalFeatures,
+		requiredFeatures: cfg.RequiredFeatures,
 	}
 	r.primary = &RenderTarget{
-		renderer:    r,
-		platWindow:  platWin,
-		vsync:       cfg.VSync,
-		transparent: cfg.Transparent,
+		renderer:        r,
+		platWindow:      platWin,
+		vsync:           cfg.VSync,
+		swapchainPacing: cfg.ContinuousRender && cfg.SwapchainPacing,
+		transparent:     cfg.Transparent,
 	}
 
 	// Phase 1: Create GPU instance with backend mask (may include multiple backends).
@@ -410,12 +414,53 @@ func newRenderer(platWin platform.PlatformWindow, cfg *Config) (r *Renderer, err
 		return r, err
 	}
 
+	// All windows share pipelines. Select once before the first configure,
+	// even when a zero-sized canvas postpones surface configuration.
+	if runtime.GOOS == "js" && cfg.PreferCanvasFormat {
+		r.selectCanvasFormat(r.adapter.GetSurfaceCapabilities(r.primary.surface))
+	}
+
+	if cfg.ScRGB || cfg.HDR10 {
+		format, err := hdrSurfaceFormat(cfg, r.adapter.GetSurfaceCapabilities(r.primary.surface))
+		if err != nil {
+			return r, err
+		}
+		r.surfaceFormat, r.primary.format = format, format
+	}
 	// Phase 4: Configure surface dimensions.
 	if err := r.configureSurface(r.primary); err != nil {
 		return r, err
 	}
 
 	return r, nil
+}
+
+// The Vulkan backend only advertises the format paired with its required
+// color space. Reject a different mode even if both use HDR pixels.
+func hdrSurfaceFormat(cfg *Config, caps *wgpu.SurfaceCapabilities) (gputypes.TextureFormat, error) {
+	if cfg.ScRGB == cfg.HDR10 {
+		return gputypes.TextureFormatUndefined, fmt.Errorf("gogpu: select exactly one HDR surface encoding")
+	}
+	format, name := gputypes.TextureFormatRGBA16Float, "scRGB"
+	if cfg.HDR10 {
+		format, name = gputypes.TextureFormatRGB10A2Unorm, "HDR10"
+	}
+	if cfg.GraphicsAPI != types.GraphicsAPIVulkan || caps == nil || !slices.Contains(caps.Formats, format) {
+		return gputypes.TextureFormatUndefined, fmt.Errorf("gogpu: Vulkan %s surface unavailable", name)
+	}
+	return format, nil
+}
+
+// The browser adapter lists navigator.gpu.getPreferredCanvasFormat first.
+// Retain the original format for missing or unexpected capabilities.
+func (r *Renderer) selectCanvasFormat(caps *wgpu.SurfaceCapabilities) {
+	if caps == nil || len(caps.Formats) == 0 {
+		return
+	}
+	switch f := caps.Formats[0]; f {
+	case gputypes.TextureFormatBGRA8Unorm, gputypes.TextureFormatRGBA8Unorm:
+		r.surfaceFormat, r.primary.format = f, f
+	}
 }
 
 // NewHeadlessRenderer creates a renderer that does not require a native window
@@ -447,7 +492,7 @@ var defaultHeadlessRuntime = headlessRuntime{
 	},
 }
 
-func newHeadlessRendererWithRuntime(graphicsAPI []types.GraphicsAPI, runtime headlessRuntime) (*Renderer, error) {
+func newHeadlessRendererWithRuntime(graphicsAPI []types.GraphicsAPI, backend headlessRuntime) (*Renderer, error) {
 	api := types.GraphicsAPISoftware
 	if len(graphicsAPI) > 1 {
 		return nil, errors.New("gogpu: NewHeadlessRenderer accepts at most one graphics API")
@@ -464,14 +509,14 @@ func newHeadlessRendererWithRuntime(graphicsAPI []types.GraphicsAPI, runtime hea
 	}
 	r.primary = &RenderTarget{renderer: r}
 
-	if err := runtime.initInstance(r, api); err != nil {
+	if err := backend.initInstance(r, api); err != nil {
 		r.ReleaseInstance()
 		return nil, err
 	}
 	// No surface is configured, so the target takes the renderer's format,
 	// as RenderToImage's offscreen target does.
 	r.primary.format = r.surfaceFormat
-	if err := runtime.initAdapterDevice(r); err != nil {
+	if err := backend.initAdapterDevice(r); err != nil {
 		r.Destroy()
 		r.ReleaseInstance()
 		return nil, err
@@ -505,11 +550,35 @@ func (r *Renderer) initInstance(graphicsAPI types.GraphicsAPI) error {
 // Keep the default request when no optional features apply. In particular,
 // browser backends distinguish an omitted descriptor from an explicit one.
 func (r *Renderer) deviceDescriptor(supported gputypes.Features) *wgpu.DeviceDescriptor {
-	features := r.optionalFeatures & supported
+	features := r.requiredFeatures | (r.optionalFeatures & supported)
 	if features == 0 {
 		return nil
 	}
 	return &wgpu.DeviceDescriptor{RequiredFeatures: features}
+}
+
+// A Vulkan driver can advertise ray queries but lack usable acceleration
+// structure limits, or reject the extension chain at device creation.
+// Only downgrade optional requests, preserving all other features.
+func (r *Renderer) requestDevice(backend gputypes.Backend, supported gputypes.Features, limits gputypes.Limits,
+	request func(*wgpu.DeviceDescriptor) (*wgpu.Device, error),
+) (*wgpu.Device, error) {
+	if r.optionalFeatures.Contains(gputypes.FeatureRayQuery) && supported.Contains(gputypes.FeatureRayQuery) &&
+		!r.requiredFeatures.Contains(gputypes.FeatureRayQuery) {
+		if backend == gputypes.BackendVulkan && limits.MaxBlasGeometryCount != 0 &&
+			limits.MaxBlasPrimitiveCount != 0 && limits.MaxTlasInstanceCount != 0 &&
+			limits.MaxAccelerationStructuresPerShaderStage != 0 {
+			desc := r.deviceDescriptor(supported)
+			desc.RequiredLimits = limits
+			dev, err := request(desc)
+			if err == nil {
+				return dev, nil
+			}
+			slogger().Warn("retrying device creation without optional ray queries", "err", err)
+		}
+		supported &^= gputypes.Features(gputypes.FeatureRayQuery)
+	}
+	return request(r.deviceDescriptor(supported))
 }
 
 // initAdapterDevice requests the adapter and creates the logical device.
@@ -530,18 +599,42 @@ func (r *Renderer) initAdapterDevice(surfaceHint *wgpu.Surface) error {
 	r.backendName = "Pure Go (" + info.Backend.String() + ")"
 	r.pixelPresent = info.DeviceType == gputypes.DeviceTypeCPU
 
-	r.device, err = r.adapter.RequestDevice(r.deviceDescriptor(r.adapter.Features()))
+	r.device, err = r.requestDevice(info.Backend, r.adapter.Features(), r.adapter.Limits(), r.adapter.RequestDevice)
 	if err != nil {
-		return fmt.Errorf("%w: request device: %w", ErrNoGPU, err)
+		supported := r.adapter.Features()
+		return fmt.Errorf("%w: request device with features %s (adapter lacks %s; supports %s): %w", ErrNoGPU,
+			featureNames(r.requiredFeatures), featureNames(r.requiredFeatures&^supported), featureNames(supported), err)
 	}
 	return nil
+}
+
+// featureNames names the features of set, as "IndirectFirstInstance,
+// ShaderF16", or "none" when it is empty. A bit gputypes has no name for is
+// written in hexadecimal.
+func featureNames(set gputypes.Features) string {
+	if set.IsEmpty() {
+		return "none"
+	}
+	var names []string
+	for bit := 0; bit < 64; bit++ {
+		feature := gputypes.Feature(1) << bit
+		if !set.Contains(feature) {
+			continue
+		}
+		if name := feature.String(); name != "Unknown" {
+			names = append(names, name)
+		} else {
+			names = append(names, fmt.Sprintf("%#x", uint64(feature)))
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 // createSurface creates the wgpu Surface from the window handles.
 // Does not configure dimensions — call configureSurface after device is ready.
 func (r *Renderer) createSurface(ws *RenderTarget) error {
 	displayHandle, windowHandle := ws.platWindow.GetHandle()
-	surface, err := r.instance.CreateSurface(displayHandle, windowHandle)
+	surface, err := newSurfaceFromHandles(r.instance, displayHandle, windowHandle)
 	if err != nil {
 		return fmt.Errorf("gogpu: failed to create surface: %w", err)
 	}
@@ -578,7 +671,7 @@ func (ws *RenderTarget) configure(device *wgpu.Device, adapter *wgpu.Adapter) er
 	presentMode := resolvePresentMode(caps, ws.vsync)
 	alphaMode := resolveAlphaMode(caps, ws.transparent)
 
-	return ws.surface.Configure(device, &wgpu.SurfaceConfiguration{
+	return ws.configureExtent(ws.surface, device, &wgpu.SurfaceConfiguration{
 		Format:      ws.format,
 		Usage:       gputypes.TextureUsageRenderAttachment,
 		Width:       ws.width,
@@ -586,6 +679,25 @@ func (ws *RenderTarget) configure(device *wgpu.Device, adapter *wgpu.Adapter) er
 		AlphaMode:   alphaMode,
 		PresentMode: presentMode,
 	})
+}
+
+// configureExtent publishes the dimensions of the images the GPU will
+// actually lend us. X11 can change the compositor extent before the resize
+// event arrives. Using the old dimensions for MSAA here can create a
+// framebuffer larger than its resolve attachment.
+func (ws *RenderTarget) configureExtent(surface interface {
+	Configure(*wgpu.Device, *wgpu.SurfaceConfiguration) error
+	ActualExtent() (uint32, uint32)
+}, device *wgpu.Device, cfg *wgpu.SurfaceConfiguration) error {
+	if err := surface.Configure(device, cfg); err != nil {
+		return err
+	}
+	w, h := surface.ActualExtent()
+	if w == 0 || h == 0 {
+		w, h = cfg.Width, cfg.Height
+	}
+	ws.width, ws.height = w, h
+	return nil
 }
 
 // setVSync switches the present mode of a surface, between frames on the
@@ -731,6 +843,12 @@ func (ws *RenderTarget) resize(width, height int, device *wgpu.Device, adapter *
 		return
 	}
 
+	// No surface (a mobile app between native windows): the surface built
+	// for the next window is configured at that window's size.
+	if ws.surface == nil {
+		return
+	}
+
 	// Skip no-op resize. ConfigureSurface is expensive (involves device wait idle
 	// and surface reconfiguration), so avoid calling it when dimensions are unchanged.
 	// A surface left unconfigured at the same size still configures: a failed
@@ -820,9 +938,14 @@ func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu
 		result := platWin.PrepareFrame()
 		if result.PhysicalWidth > 0 && result.PhysicalHeight > 0 &&
 			(result.PhysicalWidth != ws.width || result.PhysicalHeight != ws.height) {
+			oldWidth, oldHeight := ws.width, ws.height
 			ws.width = result.PhysicalWidth
 			ws.height = result.PhysicalHeight
-			_ = ws.configure(device, adapter)
+			if err := configureRenderTargetFn(ws, device, adapter); err != nil {
+				ws.width, ws.height = oldWidth, oldHeight
+				ws.reconfigureFailed(err)
+				return false
+			}
 		}
 	}
 
@@ -1090,6 +1213,9 @@ func syncFrameForPresent(ws *RenderTarget) presentationSyncAttempt {
 	}
 	force := ws.presentationSyncRequested
 	if syncer, ok := ws.platWindow.(platform.PresentationSyncer); ok {
+		if ws.swapchainPacing && !force {
+			return presentationSyncAttempt{}
+		}
 		prepared := syncer.PrepareFrameSync(force)
 		if prepared {
 			markSecondaryFrameGatePending(ws)
@@ -2488,7 +2614,7 @@ func (r *Renderer) renderToImageReadback(offscreen *wgpu.Texture, texFmt gputype
 	// BGRA8Unorm (default surfaceFormat) has B and R swapped vs image.RGBA.
 	isBGRA := texFmt == gputypes.TextureFormatBGRA8Unorm || texFmt == gputypes.TextureFormatBGRA8UnormSrgb
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	err := r.readbackTexture(offscreen, width, height, "RenderToImage", func(raw []byte, rowBytes int) {
+	err := r.readbackTexture(offscreen, width, height, "RenderToImage", nil, func(raw []byte, rowBytes int) {
 		for y := 0; y < height; y++ {
 			for x := 0; x < width; x++ {
 				src := y*rowBytes + x*4
@@ -2514,8 +2640,10 @@ func (r *Renderer) renderToImageReadback(offscreen *wgpu.Texture, texFmt gputype
 // a staging buffer, waits for it, and calls visit with the mapped bytes while
 // the buffer is mapped. Rows in raw are rowBytes apart (padded to 256, as
 // wgpu requires). visit must not keep raw. label prefixes error messages and
-// resource labels.
-func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label string, visit func(raw []byte, rowBytes int)) error {
+// resource labels. With a non-nil keep, the staging buffer in it is used again
+// when it has the right size, and the one used is left there on success; the
+// caller releases it.
+func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label string, keep **wgpu.Buffer, visit func(raw []byte, rowBytes int)) error {
 	// wgpu requires BytesPerRow to be a multiple of 256.
 	const rowAlign = 256
 	rowBytes := uint32(width) * 4 //nolint:gosec // G115: callers pass positive sizes
@@ -2524,15 +2652,35 @@ func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label s
 	}
 	bufSize := uint64(rowBytes) * uint64(height) //nolint:gosec // G115: callers pass positive sizes
 
-	stagingBuf, err := r.device.CreateBuffer(&wgpu.BufferDescriptor{
-		Label: label + "-staging",
-		Size:  bufSize,
-		Usage: wgpu.BufferUsageCopyDst | wgpu.BufferUsageMapRead,
-	})
-	if err != nil {
-		return fmt.Errorf("gogpu: %s: create staging buffer: %w", label, err)
+	var stagingBuf *wgpu.Buffer
+	if keep != nil {
+		stagingBuf, *keep = *keep, nil
+		if stagingBuf != nil && stagingBuf.Size() != bufSize {
+			stagingBuf.Release()
+			stagingBuf = nil
+		}
 	}
-	defer stagingBuf.Release()
+	if stagingBuf == nil {
+		var err error
+		stagingBuf, err = r.device.CreateBuffer(&wgpu.BufferDescriptor{
+			Label: label + "-staging",
+			Size:  bufSize,
+			Usage: wgpu.BufferUsageCopyDst | wgpu.BufferUsageMapRead,
+		})
+		if err != nil {
+			return fmt.Errorf("gogpu: %s: create staging buffer: %w", label, err)
+		}
+	}
+	// After a failure the buffer may still be mapped or in use, so only a
+	// readback that ran to its end leaves it for the next one.
+	reusable := false
+	defer func() {
+		if reusable {
+			*keep = stagingBuf
+		} else {
+			stagingBuf.Release()
+		}
+	}()
 
 	enc, err := r.device.CreateCommandEncoder(&wgpu.CommandEncoderDescriptor{
 		Label: label + "-copy",
@@ -2591,7 +2739,7 @@ func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label s
 		return fmt.Errorf("gogpu: %s: MappedRange: %w", label, err)
 	}
 	visit(mapped.Bytes(), int(rowBytes))
-	_ = stagingBuf.Unmap()
+	reusable = stagingBuf.Unmap() == nil && keep != nil
 	return nil
 }
 
@@ -2599,6 +2747,13 @@ func (r *Renderer) readbackTexture(src *wgpu.Texture, width, height int, label s
 // Call this before destroying user-created GPU resources to prevent
 // Vulkan validation errors about resources still in use by command buffers.
 func (r *Renderer) WaitForGPU() {
+	// Only the device-less renderer that tests inject through newRendererFn
+	// gets here without a device: shutdown runs only after a renderer was
+	// created successfully. The guard keeps shutdown as safe without a device
+	// as Destroy already is.
+	if r.device == nil {
+		return
+	}
 	r.tracker.waitAll(r.device)
 }
 
@@ -2710,6 +2865,10 @@ func (ws *RenderTarget) destroy() {
 	ws.discardFrameEncoder()
 	ws.destroyDebugOverlays()
 	ws.releaseTexQuadUniformChunks()
+	if ws.identityStaging != nil {
+		ws.identityStaging.Release()
+		ws.identityStaging = nil
+	}
 	ws.releaseCompositionTexture()
 	if ws.pendingBlitBindGroup != nil {
 		ws.pendingBlitBindGroup.Release()

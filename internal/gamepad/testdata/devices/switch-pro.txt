@@ -1,0 +1,26 @@
+# Authored, not captured: written by hand from the kernel source named below,
+# in the format of /proc/bus/input/devices. Replace with a real capture when
+# the hardware is here.
+# Source: drivers/hid/hid-nintendo.c (joycon_input_create, joycon_imu_input_create)
+
+I: Bus=0005 Vendor=057e Product=2009 Version=8001
+N: Name="Nintendo Switch Pro Controller"
+P: Phys=
+S: Sysfs=/devices/fixture/input/input9
+U: Uniq=
+H: Handlers=event9
+B: PROP=0
+B: EV=20000b
+B: KEY=7ffb000000000000 0 0 0 0
+B: ABS=3001b
+
+I: Bus=0005 Vendor=057e Product=2009 Version=8001
+N: Name="Nintendo Switch Pro Controller (IMU)"
+P: Phys=
+S: Sysfs=/devices/fixture/input/input10
+U: Uniq=
+H: Handlers=event10
+B: PROP=40
+B: EV=19
+B: ABS=3f
+

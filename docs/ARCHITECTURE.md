@@ -412,7 +412,27 @@ high contrast, font scale), BlitPixels — implemented on Windows, macOS, Linux 
 Clipboard works on all platforms: Win32 (WinAPI), macOS (NSPasteboard), X11 (ICCCM
 selection protocol), Wayland (wl_data_device). Wayland cursor shapes (12 shapes via
 wp_cursor_shape_manager_v1) shipped in v0.39.2. Wayland BlitPixels remains TODO.
-See `docs/dev/research/PLATFORM-IMPLEMENTATION-MATRIX.md` for full matrix.
+
+### X11 keyboard repeat
+
+Holding a key sends one initial press, more presses as the key repeats,
+then one release. On servers that support XKB detectable auto-repeat,
+the connection requests this behavior directly.
+
+Other servers send an extra release just before each repeated press.
+The [X11 reader](../internal/platform/x11/keyrepeat.go) filters a release
+only when the next event is a press of the same key in the same window,
+within 20 ms on the server clock. If the next event has yet to arrive,
+the reader waits up to 5 ms. Quick separate taps within that interval
+can look like auto-repeat.
+
+Run the wire tests on Linux. Use a private X server for the integration
+test because it injects key events into the active display.
+
+```sh
+go test -count=1 -run '^TestKeyRepeatPairs$' ./internal/platform/x11
+xvfb-run -a env GOGPU_TEST_KEY_REPEAT=1 go test -count=1 -run '^TestKeyRepeatServer$' ./internal/platform/x11
+```
 
 ### Wayland Thread Safety (ADR-041)
 

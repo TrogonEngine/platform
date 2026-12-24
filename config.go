@@ -73,6 +73,21 @@ type Config struct {
 
 	// VSync enables vertical synchronization.
 	VSync bool
+	// SwapchainPacing lets continuous GPU windows rely on acquisition
+	// and presentation for pacing instead of additionally waiting on a
+	// compositor frame callback. Explicit sync requests still take priority.
+	SwapchainPacing bool
+
+	// PreferCanvasFormat lets browser WebGPU select its preferred 8-bit
+	// canvas format to avoid presentation copies. Enable only when all
+	// surface consumers support both BGRA8Unorm and RGBA8Unorm.
+	// Native windows and the default browser configuration keep BGRA8Unorm.
+	PreferCanvasFormat bool
+	// ScRGB requires a Vulkan surface with linear extended sRGB support.
+	ScRGB bool
+	// HDR10 requires a Vulkan RGB10A2 surface with BT.2020 primaries and
+	// the PQ transfer function. Select at most one of HDR10 and ScRGB.
+	HDR10 bool
 
 	// Fullscreen starts in fullscreen mode.
 	Fullscreen bool
@@ -126,6 +141,10 @@ type Config struct {
 	// adapter. Zero keeps the default device request.
 	OptionalFeatures gputypes.Features
 
+	// RequiredFeatures must all be available for device creation to succeed.
+	// Supported OptionalFeatures are enabled in addition to this set.
+	RequiredFeatures gputypes.Features
+
 	// RenderMode controls 2D rendering path selection (ADR-020).
 	// RenderModeAuto (default): CPU rasterizer on software adapter, GPU on real hardware.
 	// Can be overridden via GOGPU_RENDER_MODE=auto|cpu|gpu environment variable.
@@ -176,6 +195,13 @@ type Config struct {
 	// Icon is the window icon displayed in taskbars and window decorations.
 	// On X11: set via _NET_WM_ICON. On Windows/macOS: no-op (icons come from app resources).
 	Icon image.Image
+
+	// Gamepads reads controllers through evdev on Linux, XInput on Windows,
+	// NativeActivity on Android or the browser Gamepad API. Controller
+	// state is in App.Gamepads and events come from PollGamepadEvent
+	// and OnGamepad. Off by default, so an app that does not use pads never
+	// opens an input device.
+	Gamepads bool
 }
 
 // DefaultConfig returns a sensible default configuration.
@@ -434,6 +460,14 @@ func (c Config) WithOptionalFeatures(features gputypes.Features) Config {
 	return c
 }
 
+// WithRequiredFeatures sets the optional GPU features the device is created
+// with. See Config.RequiredFeatures; the features are requested as a set, so
+// call it once with everything the app needs rather than once per feature.
+func (c Config) WithRequiredFeatures(features gputypes.Features) Config {
+	c.RequiredFeatures = features
+	return c
+}
+
 // WithPowerPreference returns a copy with the GPU power preference set.
 // Use gputypes.PowerPreferenceLowPower to prefer integrated GPU (battery saving).
 // Use gputypes.PowerPreferenceHighPerformance to prefer discrete GPU (performance).
@@ -549,6 +583,12 @@ const (
 	// TabbingDisallowed explicitly prevents the window from being grouped into tabs.
 	TabbingDisallowed TabbingMode = 2
 )
+
+// WithGamepads sets whether the app reads gamepads. See Config.Gamepads.
+func (c Config) WithGamepads(enabled bool) Config {
+	c.Gamepads = enabled
+	return c
+}
 
 // WithStartHidden sets whether the primary window is created without being
 // shown. See Config.StartHidden for what each platform does.

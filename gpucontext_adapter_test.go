@@ -99,6 +99,7 @@ func TestMapTextureFormat(t *testing.T) {
 	}{
 		{"RGBA8Unorm", gputypes.TextureFormatRGBA8Unorm, gputypes.TextureFormatRGBA8Unorm},
 		{"BGRA8Unorm", gputypes.TextureFormatBGRA8Unorm, gputypes.TextureFormatBGRA8Unorm},
+		{"RGBA16Float", gputypes.TextureFormatRGBA16Float, gputypes.TextureFormatRGBA16Float},
 		{"Unknown", gputypes.TextureFormat(0x99), gputypes.TextureFormatUndefined},
 	}
 

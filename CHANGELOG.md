@@ -11,12 +11,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`Config.NoFocus`.** Shows a window without taking the keyboard focus from the program that has it: on Windows, on
   macOS, and on X11 where the window manager follows `_NET_WM_USER_TIME`. Wayland leaves the focus to the compositor.
+- **Android backend (arm64, API 29+), first increment.** A NativeActivity app: the library exports
+  `ANativeActivity_onCreate` and starts `main`; the NDK is reached through goffi. The renderer draws on the
+  `ANativeWindow` through `VK_KHR_android_surface`. Multi-touch, mouse, stylus and keys arrive as the usual pointer,
+  scroll and key events; Back is a close request the app can veto. The native window going away and coming back
+  releases and rebuilds the GPU surface; `OnSuspended`, `OnResumed`, `OnSurfaceDestroyed`, `OnSurfaceAvailable` and
+  `OnMemoryWarning` fire. `SetIMEEnabled` shows and hides the soft keyboard, stdout and stderr go to logcat, and the new
+  `PackagedAssets` reads the APK's assets. `examples/android` has an APK recipe. Not tested on a device yet: see
+  `docs/ANDROID.md`.
+- **iOS backend (arm64), first increment.** A UIKit app started from a two-line Objective-C `main` that calls the
+  exported `TrogonMain`; the app is built with `-buildmode=c-archive`, and UIKit is reached through the Objective-C
+  runtime with goffi, sharing the macOS backend's helpers. A full-screen `UIWindow` holds a `CAMetalLayer`-backed view
+  that the Metal renderer draws on, paced by `CADisplayLink`. Multi-touch (stable pointer IDs), Apple Pencil and iPad
+  pointers arrive as pointer events; rotation and split view as resizes. Leaving the active state fires `OnSuspended`,
+  coming back `OnResumed`; the background releases the GPU surface and the foreground rebuilds it. `SetIMEEnabled`
+  shows the on-screen keyboard, whose text arrives through `UIKeyInput`; the clipboard is `UIPasteboard`;
+  `PackagedAssets` reads the bundle's `assets/`. Not built with Xcode or run on a device yet: see `docs/IOS.md`.
+- **`Window.SafeArea`.** The space the status bar, notch, home indicator, navigation bars and on-screen keyboard take
+  from each edge on iOS and Android; zero on the desktop.
 - **`App.SetVSync` and `App.VSync`.** Waiting for the display can change while the app runs; the primary window's
   surface takes the new present mode with its next frame.
-- **`App.Monitors` and `App.SetFullscreenOn`** (Linux). Lists the connected displays with their position, size and
-  refresh rate, through RANDR 1.5 on X11 and `wl_output` on Wayland, and goes fullscreen on a chosen one. Other
-  platforms return `ErrDisplayUnsupported`.
+- **`App.Monitors` and `App.SetFullscreenOn`** (Linux, Windows, macOS). Lists the connected displays with their
+  position, size and refresh rate, through RANDR 1.5 on X11, `wl_output` on Wayland, `EnumDisplayMonitors` on Windows
+  and `NSScreen` on macOS, and goes fullscreen on a chosen one. Other platforms return `ErrDisplayUnsupported`.
+- **X11: input methods through XIM.** ibus, fcitx and the other frameworks compose text in X11 windows: the
+  composition and commit events and the `gpucontext.IMEController` calls work as on Wayland, with the caret area
+  placing the candidate window. XIM has no content type or surrounding text. The client is pure Go, over the
+  window's own X connection, and connects on the first `SetIMEEnabled(true)`.
+- **Windows: drag enter, move and leave.** Files dragged over a window report `OnDragEnter`, `OnDragMove` and
+  `OnDragLeave` with their paths through an OLE drop target; `WM_DROPFILES` stays as the fallback where OLE fails.
 - **`App.KeyLabel`** (Linux). Returns the character the active keyboard layout prints on a key, for key prompts.
+- **Wayland: `App.NewWindow` opens more windows.** Each window is its own `xdg_toplevel` on the app's one connection,
+  with its own size, scale, frame pacing, decorations, cursor shape and close. Pointer, keyboard and touch input go to
+  the window they entered; a window closes while the others stay open, the first one included. Before, `NewWindow`
+  returned an error on Wayland.
+- **Gamepads** (`Config.WithGamepads`). Pads are read in the W3C standard layout: `App.Gamepads` (also
+  `Input().Gamepads()`) for polling, with just-pressed edges, stick and axis dead-zone helpers and button labels per
+  family; `App.PollGamepadEvent` and `App.OnGamepad` for connects, disconnects, buttons and coalesced axis motion,
+  delivered with the window's events on the main thread. IDs are never reused; `GamepadInfo` gives name, SDL GUID,
+  USB IDs and family. `App.SetGamepadRumble` drives both motors. Linux reads evdev without cgo, follows hot-plug through
+  inotify, never opens keyboards or mice, prefers Steam Input's virtual pad and maps pads through a mapping database
+  in SDL's format (`App.AddGamepadMappings`); Windows reads XInput; the browser reads the Gamepad API. macOS finds no
+  pads yet.
 
 - **Key events carry the text of the keyboard layout.** `gpucontext.KeyEvent.LayoutText`, in `App.PollInputEvent` and
   the `EventSource` callbacks, is what the key types with Shift and Caps Lock applied, and Ctrl, Alt and Command
@@ -25,6 +61,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **X11: wake-ups waited up to 100 ms.** `RequestRedraw` from another goroutine, `Quit` and the frame tick were only
+  seen between 100 ms polls of the connection, and secondary windows were polled one after another. Every connection
+  now signals the event loop as it reads an event, so one wait covers all windows and the wake-ups.
+- **The render-thread hop cost 9 µs and five allocations per call.** It read the goroutine ID from a stack trace on
+  every call and made a channel and three closures. It takes about 4 µs and allocates nothing now.
+- **X11: the connection reader allocated two to three buffers per event** and its queue shifted on every pop. Core
+  events reuse one header buffer, XI2 events get a single one, and the queue is a ring.
+- **X11: a held key looked like it was let go and pressed again at every repeat** on servers without detectable
+  auto-repeat. The releases between the repeats are left out now, as they are everywhere else.
 - **macOS: a Command shortcut typed its letter while the input method was enabled.**
 - **Linux: looking up a key's symbol without modifiers crashed in libxkbcommon.** The call passed NULL where the library
   writes its result.
@@ -45,6 +90,239 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   members without bindings (Rust parity) and enforces the `@blend_src` struct rules; the MSL change touches a
   previously broken shape only. gogpu's own shaders (quad, blit, overlay, triangle) compile and the full suite,
   golden image tests included, passes on the stricter validator. Its Go floor stays 1.25.
+
+The following release notes describe upstream versions. TrogonEngine keeps its own module path, dependency pins and Go requirement.
+
+## [0.56.4] - 2026-12-16
+
+### Changed
+
+- **Dependencies: wgpu v0.35.11 → v0.35.12.** wgpu v0.35.12 is a PATCH with no public API change: GLES
+  `CopyTextureToBuffer` now writes the copied rows into the GL buffer as well as its CPU shadow, so GLES
+  buffer-to-buffer copies, vertex fetches and shader reads of copied textures see the data (#518, by @samyfodil);
+  Metal point-list pipelines draw points at one pixel (#521, by @samyfodil). It carries goffi v0.6.10 and,
+  indirectly through wgpu, webgpu v0.6.2 (a PATCH with the same goffi bump only).
+- **Dependencies: goffi v0.6.9 → v0.6.10.** goffi v0.6.10 is a PATCH with no API change: arm64 small-struct
+  alignment and Windows arm64 variadic calls in X registers (#158); by-reference struct copies pooled on Windows
+  amd64/arm64, with no per-call allocation when the copy fits the 512-byte inline buffer (#159); System V amd64
+  refilled argument blocks keep their inline stack words (#161).
+
+### Fixed
+
+- **macOS: a Command shortcut no longer types its letter while the IME is enabled** (#638, fixes #635, follow-up
+  to #617 by @janearc). The non-composition `insertText:` path queued an `EventChar` for the chord's text whatever
+  the modifiers; `dispatchMacInsertedText` now returns when Command is held, as `dispatchCharacters` does with the
+  IME off. Committed composition text is not filtered.
+- **Windows tests: the layout tests no longer leave loaded keyboard layouts behind** (#639). `loadTestLayout`
+  loaded the U.S., Spanish and German layouts with `LoadKeyboardLayoutW` and never unloaded them, so every test
+  run left Spanish and German in the session's loaded-layout list, visible in the language switcher, until logoff.
+  `TestMain` now snapshots the loaded layouts before the first test load and unloads only the unique HKLs the tests
+  added; loads pass `KLF_NOTTELLSHELL`. Test-only change, no library code.
+
+## [0.56.3] - 2026-12-15
+
+### Added
+
+- **Layout text on key events (#600)** (#632, reported by @Inmovilizame). `gpucontext.KeyEvent.LayoutText` now
+  carries the layout character on every key press, delivered through `App.PollInputEvent()` and the
+  `EventSource.OnKeyPress`/`OnKeyRelease` callbacks, which pass the canonical `KeyEvent`. The text follows the
+  active keyboard layout with Shift and Caps Lock applied and Option/Meta, Alt, Ctrl and Command ignored; control
+  text the layout assigns (Enter `"\r"`, Tab `"\t"`, Escape `"\x1b"`) is kept; it is empty on release and for keys
+  with no layout-text representation. macOS reads it through `UCKeyTranslate` (HIToolbox): Option, Command and
+  Control ignored, function-key Private Use Area sentinels dropped, dead keys read from a fresh state, non-text
+  keys skipped. Windows uses `ToUnicodeEx` with an explicit key state (Caps and Num Lock toggle bits; Ctrl and Alt
+  ignored except AltGr level 3 on layouts that have one; a dead key is read before `TranslateMessage` arms it).
+  X11 and Wayland use the xkbcommon state lookup with a keysym fallback; the Wayland client-side key repeat
+  replays the stored text.
+
+### Changed
+
+- **Dependencies: wgpu v0.35.10 → v0.35.11.** wgpu v0.35.11 is a PATCH release with no public API change: Metal
+  releases the present command buffer after commit, fixing the one-`MTLCommandBuffer`-per-presented-frame leak
+  (#519, fixes #460, reported by @Inmovilizame); the software backend runs the fragment shader of vertex-buffer
+  draws when the vertex shader writes no `@location` output and fills missing vertex components from
+  `(0, 0, 0, 1)` (#517, by @samyfodil). wgpu's `go.mod` is unchanged.
+
+## [0.56.2] - 2026-12-15
+
+### Added
+
+- **`HostLoop`: the caller-owned main loop (preview)** (#517, by @dvoyni). `NewHostLoop(app)` lets a host that
+  owns its main loop — a game engine, an editor — drive an `App` one step at a time: `Start`, `PumpEvents`,
+  `Running`, `ConsumeRedrawRequest`, `BeginFrame`, `EndFrame` and `Stop`, all on the OS main thread that `Start`
+  ran on, with no render thread; `Run` is rebuilt on the same steps. `PumpEvents` drains platform events and
+  dispatches the callbacks without drawing, waits only while the user drags a move or resize, allocates nothing
+  when no event is pending, and delivers `OnSurfaceLost` and `OnDeviceLost` as `Run` does. `BeginFrame` returns
+  `ok=false` without acquiring for a hidden, zero-size or frame-gated window, or when the acquire fails;
+  `ConsumeRedrawRequest` lets a host draw on demand; `Stop` does nothing unless `Start` succeeded. Once `Run` or
+  a `HostLoop` has started the app, `Run` and `Start` return `ErrHostLoopStarted` — from that loop's own
+  callbacks too and after it stops; a start that fails leaves the app free to start again.
+
+  **Preview:** this is the first step of the HostLoop work (ADR-073) and is announced as a MINOR only when
+  complete. Still missing: the rest of the base stack — starting the loop without a window and per-window
+  lifecycle (`NewWindow`, `Destroy`, `ReplaceDevice`), `BeginFrame`/`EndFrame` error results and
+  `HostLoop.Err()`, per-window resize handling and failed-configure reporting, `RequiredLimits`/
+  `ForceFallbackAdapter`, and the surface-qualified startup (first `NewWindow` → adapter → `RequestDevice`) —
+  and the per-window provider/`WindowIdentity` API.
+
+- **`Config.RequiredFeatures` and `Config.WithRequiredFeatures(features gputypes.Features)`** (#510, by @dvoyni).
+  The optional device features the app asks for, passed to `Adapter.RequestDevice`; before, the device was
+  created with no optional features, so a consumer reaching for one through `DeviceProvider` could not use it.
+  The zero value asks for none, so existing apps are unchanged. A failed request names the features asked for,
+  those the adapter lacks and those it supports.
+
+### Changed
+
+- **Input edges clear at the start of each frame** (#517, by @dvoyni). `JustPressed`, `JustReleased` and
+  `Mouse.Delta` are now cleared at the start of each frame instead of after `onUpdate`: once per `Run` frame
+  and at each `HostLoop.PumpEvents`, so `OnDraw` sees the same edges `onUpdate` saw. `onUpdate` is unchanged.
+
+- **gpucontext v0.32.3: `EventSource.OnKeyPress` and `OnKeyRelease` take `gpucontext.KeyEvent`.** The
+  event-source adapter now maps the callbacks to the canonical `KeyEvent` (`Key`, `Mods`, and `Pressed` set to
+  true/false); `LayoutText` is empty for now, which the contract allows where the platform does not report it.
+  `Window.SetOnKeyPress` and `SetOnKeyRelease` keep their `(gpucontext.Key, gpucontext.Modifiers)` signatures.
+  The examples use the new callbacks. This is a compatibility PATCH: gogpu v0.56.1 with gpucontext v0.32.3
+  (for example through g3d v0.1.13) failed to compile in the adapter, and this release restores that pairing.
+  Populating `LayoutText` follows in a separate release.
+
+  Migration:
+
+  ```go
+  // before
+  events.OnKeyPress(func(key gpucontext.Key, mods gpucontext.Modifiers) { /* ... */ })
+  // after (gpucontext v0.32.3+)
+  events.OnKeyPress(func(ev gpucontext.KeyEvent) { /* ev.Key, ev.Mods */ })
+  ```
+
+- **Dependencies: wgpu v0.35.9 → v0.35.10.** wgpu v0.35.10 is a PATCH release with no public API change: Metal
+  uploads the `_buffer_sizes` table only for an entry point that uses a runtime-sized array (#484, by
+  @cssbruno), and the release moves its gpucontext requirement to v0.32.3.
+
+### Performance
+
+- **Windows event pump allocates less** (#517, by @dvoyni). The `PeekMessage` pump and the window procedure's
+  key, mouse and size paths call Win32 through `syscall.SyscallN` instead of `LazyProc.Call`, which
+  heap-allocated its arguments on every call; a typed ASCII character reaches the text-input callbacks without
+  allocating its string.
+
+### Fixed
+
+- **A window that fails to open no longer leaks the platform** (#517, by @dvoyni). When the platform started and
+  its first window could not be created, `Run` returned the error without destroying the platform manager; it is
+  now destroyed, for `Run` and `HostLoop.Start`.
+
+- **X11 `Maximize` and `IsMaximized` through `_NET_WM_STATE`** (#498). `Window.Maximize` sends the EWMH
+  `_NET_WM_STATE` add/remove client message with `_NET_WM_STATE_MAXIMIZED_VERT`/`_NET_WM_STATE_MAXIMIZED_HORZ`,
+  toggling on the current state; `IsMaximized` reports true when both atoms are set. The call reads the
+  property back from the X server; the window manager's own response is not asserted.
+
+## [0.56.1] - 2026-12-15
+
+### Added
+
+- **OS file-drag enter, move and leave events** (#506, by @sogonov). `App.OnDragEnter`, `App.OnDragMove` and
+  `App.OnDragLeave` deliver the drag in progress that the platform layers already reported (macOS `draggingEntered:` /
+  `draggingUpdated:` / `draggingExited:`, X11 XdndEnter / XdndPosition / XdndLeave, Wayland `wl_data_device`
+  enter / motion / leave); before, only the drop reached the application, so it could not show where the drop
+  would land.
+- **Wayland layer surfaces (`zwlr_layer_shell_v1`)** (#507, by @darkliquid). `Config.WithLayerShell` asks for a
+  layer surface instead of an ordinary window — panels, overlays, wallpapers, launchers: namespace, layer,
+  anchor and zone sizes, runtime keyboard interactivity and input region, with the `layer_shell` example.
+  Surface proxies are cleaned up on shutdown.
+- **`Config.StartHidden`** (#573, by @janearc). The primary window starts hidden on every platform: macOS takes
+  the Accessory activation policy and does not activate, Windows and X11 create it unmapped, Wayland shows it on
+  its first presented buffer, browsers are unchanged. The window is shown later as usual.
+- **Raw (unaccelerated) mouse motion in locked cursor mode** (#618, by @cssbruno). `App.SetRawMouseMotion(true)`
+  makes `PointerMove` `DeltaX`/`DeltaY` in locked mode the device's own motion, before the OS pointer-acceleration
+  curve; `RawMouseMotion()` reports the request and `RawMouseMotionSupported()` whether the window can deliver
+  it. Off by default. Linux: X11 through XInput2 `XI_RawMotion` (device units, not divided by the HiDPI scale)
+  and Wayland through `zwp_relative_pointer_v1` `dx_unaccel`. Windows and macOS are not supported in this
+  release. On X11 absolute-axis devices such as pens and tablets are not distinguished: their raw valuators may
+  be absolute positions rather than relative deltas, so use a relative mouse for mouse look.
+
+### Changed
+
+- **Go 1.27 floor.** Requires Go 1.27 or newer (was Go 1.25). Go 1.25 is out of support since 1.27 shipped, 1.26
+  leaves the support window when 1.28 ships (~Feb 2027), and one supported version keeps the CI matrix honest.
+  `go.mod` moves to `go 1.27.0` (the `tools` module and the nested `examples/ime-check` and `examples/mandelbrot`
+  follow in the same change). CI runs the newest Go (`stable`) per OS alongside the exact `go.mod` minimum
+  (`test-minimum`) with `GOTOOLCHAIN: local`, and the README requirements line follows. PATCH-level: the public
+  interface is unchanged.
+- **Dependencies: wgpu v0.35.6 → v0.35.9, naga v0.22.7 → v0.22.9.** Three wgpu PATCH releases: v0.35.7 (Vulkan
+  `CopyTextureToTexture` copies array layers other than 0, DX12 reports `ErrDeviceLost` at submit and present,
+  the software backend releases destroyed objects, finished encoders release their usage trackers), v0.35.8
+  (the Go 1.27 floor, the Metal, Vulkan, GLES and logging fixes, the allocation cuts) and v0.35.9 (DX12: a
+  `Queue.WriteTexture` in a pending-writes batch could be silently dropped when its staging offset was not a
+  multiple of 512; texture writes now stage at the backend's copy-offset alignment — #510, by @samyfodil). naga
+  v0.22.8's validator refuses entry point arguments/results and struct members without bindings (Rust parity)
+  and enforces the `@blend_src` struct rules; gogpu's own shaders (quad, blit, overlay, triangle) compile and
+  the full suite, golden image tests included, passes on the stricter validator. v0.35.8 also brings the
+  Go 1.27-floor dependencies: gpucontext v0.32.1 → v0.32.2, gputypes v0.9.2 → v0.9.3, go-webgpu/goffi v0.6.8 →
+  v0.6.9, webgpu v0.5.5 → v0.6.1 (indirect; the `-tags rust` binding). gogpu's public API is unchanged; goffi
+  v0.6.9 also brings the opt-in `goffi_cgo_dl` Linux cgo bridge, NetBSD amd64/arm64, descriptor validation,
+  Windows `GetLastError` as errno (42 argument slots), the fakecgo spill slots, the System V scalar fast path,
+  a variadic AL fix, the arm64 layout no-allocation path and `ErrNoCgoRuntime`.
+- **Public API golden enforced on every PR** (#624). The signature-level golden is regenerated to the current
+  public surface (340 identifiers; the layer-shell API from #507 and the drag events from #506 included); a new
+  `API Golden` job regenerates the four contexts on every PR and fails on any diff, so an intended API change
+  must carry its regenerated files and an unintended one cannot slip in.
+- **`go vet` clean on every build target, gated by a `Vet - all build targets` CI job** (#625). The 44 Windows
+  and 6 darwin `unsafe.Pointer` findings are gone: COM callbacks, interface pointers and out-parameters are
+  `unsafe.Pointer`, one documented bridge covers the Win32 addresses (`GlobalLock`/`GlobalAlloc`, window-proc
+  messages), and darwin's `ID.SendPointer` writes the `UTF8String` result straight into an `unsafe.Pointer`.
+  The new job runs `go vet` for linux, windows, darwin and js/wasm and sits in the Required checks gate.
+
+### Performance
+
+- **Frame-loop allocation and lock cuts** (#611, by @cssbruno). Textured-quad uniform chunks and bind groups are
+  reused through a per-`RenderTarget` free list instead of created and released every frame; the per-draw
+  escapes in `endTexturedQuadPass` and in the bind-group offsets are removed; `Mat4.Mul` is unrolled; the
+  keyboard and mouse input state is lock-free (atomic bitsets and packed atomics, same public API and per-frame
+  semantics, including scroll not lost across a frame boundary).
+
+### Fixed
+
+- **macOS: Command shortcuts no longer type their letter** (#617, by @janearc). With IME off, `keyDown` queued an
+  `EventChar` for printable characters whatever the modifiers, so Cmd+O also typed "o" into the focused field.
+  `dispatchCharacters` now returns when Command is held; Option still types (international layouts make
+  characters with it) and the key event is unchanged.
+- **Wayland: `App.RequestSize` sets the window geometry** (#609, by @cssbruno; fixes #608). The new size was
+  stored and drawn at, but the window geometry stayed at the last configure's size, so the compositor kept the
+  old size and sent it back with its next configure (a focus change or minimize on KWin). `RequestSize` now
+  sends `xdg_surface.set_window_geometry` (and resizes the CSD decorations), double-buffered with the next
+  commit.
+- **Wayland: the main loop waits for the frame gate instead of spinning in continuous mode** (#613, by
+  @cssbruno; fixes #612). With `ContinuousRender` on Wayland, `runFrame` skipped `OnDraw` while the frame
+  callback was pending but did not block either, so it spun through `PollEvents`, `OnUpdate` and the idle work.
+  It now blocks in `waitForFrameGate`, processing the events that arrive until the gate opens.
+- **`RenderToImage` called from `OnDraw` draws off-screen and returns the image** (#615, by @cssbruno; fixes
+  #614). It swapped only `Renderer.primary` to its synthetic target while draw calls resolve their target
+  through `activeSurface` (`currentSurface`, the window inside `OnDraw`), so the image came back all zero.
+  `currentSurface` now points at the synthetic target for the duration and is restored afterwards.
+- **X11: `Minimize` iconifies the window, and a minimized window reports 0x0** (#619, by @cssbruno). `Minimize`
+  sends what Xlib's `XIconifyWindow` sends (ICCCM 4.1.4): a `WM_CHANGE_STATE` `ClientMessage` with
+  `IconicState` to the root window. A window minimized by the WM or by the app reports 0x0 from `Size` and
+  `PhysicalSize` (via `_NET_WM_STATE_HIDDEN` and `WM_STATE`), so the frame loop stops drawing it, as on Windows
+  and Wayland.
+- **Vulkan: minimizing a window no longer loses its surface** (#596, by @dvoyni). The surface could see the zero
+  extent before the pump read the minimize. The failed reconfigure logged `reconfigure after outdated failed`,
+  marked the surface lost and fired `OnSurfaceLost`, and three minimizes in a row ended `Run` with
+  `ErrDeviceLost`. The surface now waits unconfigured and is configured again on the first frame after the
+  restore.
+- **Windows: a minimized window reports 0x0** (#601, by @dvoyni). `Size`, `PhysicalSize` and `OnResize` now
+  report 0x0 while a window is minimized, and its size again once restored. Before, a minimized window kept its
+  last size, so a frame loop could not tell it was minimized and kept acquiring frames.
+- **`App.StartAnimation` is safe before `Run`; the README example is corrected** (#621, reported by @cssbruno;
+  fixed in #627). `StartAnimation` dereferenced a nil controller before `Run`, because the controller was
+  created in `startRunLoop`; it is now a zero-value-usable value on `App`, so `StartAnimation`/`Stop` work right
+  after `NewApp` and a token started before `Run` stays active from the first frame. The README "Event-Driven
+  Rendering" example now shows the `OnUpdate` + `RequestRedraw` pairing animation mode requires and states the
+  real contract: while a token is alive the loop ticks `OnUpdate` at VSync rate and draws on `RequestRedraw`.
+- **X11: cursor lock at a fractional scale no longer feeds itself** (#623, reported by @cssbruno; fixed in
+  #628). In locked mode the pointer position was converted to logical DIP before subtracting the physical-pixel
+  center; at 150% the warp-back event arrived shifted by the scale and produced a non-zero delta, so a
+  stationary mouse kept turning the view. The delta is now computed in physical pixels and only the resulting
+  displacement is converted to logical units.
 
 ## [0.56.0] - 2026-11-26
 

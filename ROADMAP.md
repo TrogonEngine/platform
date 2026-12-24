@@ -252,7 +252,7 @@ Surface-based lifecycle for desktop + mobile + web + headless. Replaces "primary
 | **Drag & Drop** | OS-level incoming (all 4 desktop, v0.45.0) + outgoing drag source (`StartDrag`, all 5 platforms, v0.50.0, ADR-061) | ✅ Shipped |
 | **Clipboard** | Text clipboard on all platforms (Win32/macOS/X11/Wayland). Rich clipboard (images, HTML, custom types) planned | ✅ Text shipped (v0.39.3) |
 | **Notifications** | OS-level desktop notifications | Planned |
-| **Independent Render Thread** | Decouple render loop from message pump | [Research](docs/dev/research/INDEPENDENT_RENDER_THREAD.md) |
+| **Independent Render Thread** | Run rendering on a dedicated thread while the main thread handles window events | [Architecture](docs/ARCHITECTURE.md#multi-thread-architecture) · [Render loop](internal/thread/renderloop.go) |
 | **Ray Tracing** | RT extensions when available | Future |
 
 ---

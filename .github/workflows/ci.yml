@@ -17,6 +17,7 @@ env:
   GOTOOLCHAIN: local
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -36,6 +37,12 @@ permissions:
   id-token: write  # Required for Codecov OIDC token
 
 jobs:
+  readme-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/check-go-version-statement
+
   # Build verification - Cross-platform
   build:
     name: Build - ${{ matrix.os }}
@@ -82,6 +89,12 @@ jobs:
         GOOS: js
         GOARCH: wasm
       run: go build ./...
+
+    # Mobile host checks exercise both platform state machines. Cross builds
+    # also compile the NativeActivity and UIKit paths omitted on Linux.
+    - name: Cross-build mobile arm64 libraries
+      if: matrix.os == 'ubuntu-latest'
+      run: sh tools/check-mobile.sh
 
   # No 386 leg, decided by measurement (2026-11-08, main 57a36d0):
   #   GOARCH=386 go build ./... fails with

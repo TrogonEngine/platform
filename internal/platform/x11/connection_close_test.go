@@ -14,7 +14,7 @@ import (
 
 // newPipeConnection returns a Connection whose requests are written to the
 // returned server end of an in-memory pipe.
-func newPipeConnection(t *testing.T) (*Connection, net.Conn) {
+func newPipeConnection(t testing.TB) (*Connection, net.Conn) {
 	t.Helper()
 	client, server := net.Pipe()
 	t.Cleanup(func() { client.Close(); server.Close() })

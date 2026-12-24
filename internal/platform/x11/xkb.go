@@ -89,9 +89,11 @@ func (c *Connection) InitXkb() (*XkbExtension, error) {
 	// Step 5: detectable auto-repeat (ADR-033). Per-client flags apply only
 	// to the connection that sets them, so this must be the connection that
 	// receives the key events. Without it a held key arrives as
-	// KeyRelease+KeyPress pairs, indistinguishable from real releases.
+	// KeyRelease+KeyPress pairs, and the reader drops the releases itself.
 	if ok, err := c.xkbSetDetectableAutoRepeat(xkb.MajorOpcode); err != nil || !ok {
 		logger().Debug("xkb: detectable auto-repeat unavailable", "err", err)
+	} else {
+		c.detectableRepeat.Store(true)
 	}
 
 	return xkb, nil

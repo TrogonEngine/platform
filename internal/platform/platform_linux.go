@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && !android
 
 package platform
 
@@ -121,11 +121,27 @@ type waylandWindow struct {
 	repeatGPUKey gpucontext.Key // stored key for event generation
 
 	callbackMu sync.RWMutex
+
+	// libwl is the handle of a window opened after the first one
+	// (LibwaylandHandle.NewToplevel); nil for the first window, whose handle
+	// is the connection's (waylandPlatform.libwl). See waylandPlatform.handleOf.
+	libwl *wayland.LibwaylandHandle
+
+	// seat is the window that keeps the keyboard state of the seat (xkb,
+	// modifiers, key repeat) for every window: the first one. nil on that
+	// window itself. See keyboard.
+	seat *waylandWindow
+
+	// keyTarget, on the seat window, is the ID of the window with the
+	// keyboard focus, which key and text events carry; 0 for the seat
+	// window itself (guarded by pointerMu).
+	keyTarget WindowID
 }
 
-// errWaylandSecondWindow is returned by waylandPlatform.CreateWindow while
-// its one window is open.
-var errWaylandSecondWindow = errors.New("wayland: one window is supported, and it is open")
+// errWaylandLayerShellWindow is returned by waylandPlatform.CreateWindow for
+// a second window while the connection's window is a layer surface, or for
+// a second window that asks for one: a connection has one layer surface.
+var errWaylandLayerShellWindow = errors.New("wayland: a layer surface opens no second window")
 
 // waylandPlatform implements the Platform interface using Wayland.
 // Uses a single libwayland-client C connection for everything:
@@ -165,6 +181,25 @@ type waylandPlatform struct {
 	primary         *waylandWindow
 	primaryWindowID WindowID
 
+	// winMu guards the window routing below. Input, configure and close
+	// callbacks run on the main thread during dispatch; the seat's events
+	// name a surface on enter, and the events that follow are for the window
+	// that surface belongs to.
+	winMu sync.Mutex
+	// windows are the windows opened after the first, by wl_surface.
+	windows map[uintptr]*waylandWindow
+	// pointerFocus and keyboardFocus are the windows the pointer and the
+	// keyboard last entered, nil after they left.
+	pointerFocus  *waylandWindow
+	keyboardFocus *waylandWindow
+	// touchWindows are the windows of the touch points that are down, by id.
+	touchWindows map[int32]*waylandWindow
+	// dragWindow is the window a drag-and-drop entered.
+	dragWindow *waylandWindow
+	// constrained is the window whose surface holds the pointer lock or
+	// confinement; there is one at a time.
+	constrained *waylandWindow
+
 	// textInput is the text-input-v3 IME (U7b), nil when the compositor
 	// has no zwp_text_input_manager_v3.
 	textInput *textInputV3
@@ -195,6 +230,10 @@ type x11Platform struct {
 	// net.Conn (Go runtime netpoller vs kernel poll on dup'd fd).
 	wakeCh          chan struct{}
 	primaryWindowID WindowID
+
+	// eventCh gets a token from every connection's reader goroutine when
+	// it queues an event (x11.Platform.SetEventNotify).
+	eventCh chan struct{}
 
 	// Secondary windows — each with its own independent X11 connection.
 	secondaries []*secondaryX11Conn
@@ -249,6 +288,7 @@ func newPlatformManager() PlatformManager {
 func (p *x11Platform) Init() error {
 	p.inner = x11.NewPlatform()
 	p.wakeCh = make(chan struct{}, 1)
+	p.eventCh = make(chan struct{}, 1)
 	p.menu = newLinuxMenuState()
 	p.menu.attachMainLoop(p.WakeUp)
 	if _, ok := envFontScale(); !ok {
@@ -286,6 +326,7 @@ func (p *x11Platform) CreateWindow(config Config) (PlatformWindow, error) {
 		if err := inner.Init(x11Config); err != nil {
 			return nil, fmt.Errorf("x11: secondary window: %w", err)
 		}
+		inner.SetEventNotify(p.eventCh)
 		id := NewWindowID()
 		sec := &secondaryX11Conn{platform: inner, winID: id}
 		p.secondaryMu.Lock()
@@ -297,6 +338,7 @@ func (p *x11Platform) CreateWindow(config Config) (PlatformWindow, error) {
 	if err := p.inner.Init(x11Config); err != nil {
 		return nil, err
 	}
+	p.inner.SetEventNotify(p.eventCh)
 	id := NewWindowID()
 	p.primaryWindowID = id
 	win := &x11PlatformWindow{platform: p, id: id}
@@ -372,7 +414,7 @@ func translateX11Event(event x11.PlatformEvent, inner *x11.Platform, windowID Wi
 	case x11.EventTypeDragLeave:
 		return Event{Type: EventDragLeave, WindowID: windowID}
 	default:
-		return Event{Type: EventNone}
+		return translateX11IMEEvent(event, windowID)
 	}
 }
 
@@ -405,62 +447,46 @@ func (p *x11Platform) PollEvents() Event {
 	return Event{Type: EventNone}
 }
 
-// waitEventsBudget is the total per-loop-turn time WaitEvents spends polling
-// the primary and secondary connections combined, before re-checking wakeCh.
-const waitEventsBudget = 100 * time.Millisecond
-
-// WaitEvents blocks until at least one OS event is available or WakeUp is called.
-// Uses PollEventTimeout on the X11 net.Conn (Go runtime netpoller) with periodic
-// wake channel checks. This avoids the dual-poller race between unix.Poll on a
-// dup'd fd and Go's runtime netpoller on the original net.Conn.
+// WaitEvents blocks until an X11 event is available on the primary or any
+// secondary connection, or WakeUp is called. Each connection's reader
+// goroutine signals eventCh when it queues an event, so one select covers
+// every window and the wake-ups (RequestRedraw, Quit, the frame tick)
+// without polling.
 func (p *x11Platform) WaitEvents() {
-	for {
-		select {
-		case <-p.wakeCh:
-			return
-		default:
-		}
+	select {
+	case <-p.wakeCh:
+		return
+	default:
+	}
+	// Drop a token left by events that were already polled. An event queued
+	// after this either shows in hasPendingEvents or leaves a new token.
+	select {
+	case <-p.eventCh:
+	default:
+	}
+	if p.hasPendingEvents() {
+		return
+	}
+	select {
+	case <-p.wakeCh:
+	case <-p.eventCh:
+	}
+}
 
-		p.secondaryMu.RLock()
-		secs := make([]*secondaryX11Conn, len(p.secondaries))
-		copy(secs, p.secondaries)
-		p.secondaryMu.RUnlock()
-
-		// Split the fixed total budget across the primary plus every secondary
-		// connection, rather than giving the primary a full fixed slice and
-		// each secondary its own fixed slice on top. That keeps the worst-case
-		// added latency per loop turn constant as window count grows, instead
-		// of scaling with N (nothing here consumes/discards events —
-		// PollEventTimeout only reads from the wire and queues).
-		slice := waitEventsBudget / time.Duration(len(secs)+1)
-		if slice < time.Millisecond {
-			slice = time.Millisecond
-		}
-
-		event, err := p.inner.PollEventTimeout(slice)
-		if err != nil {
-			return
-		}
-		if event != nil {
-			if pe := p.inner.HandleEvent(event); pe.Type != x11.EventTypeNone {
-				p.inner.QueueEvent(pe)
-			}
-			return
-		}
-
-		for _, sec := range secs {
-			sevent, serr := sec.platform.PollEventTimeout(slice)
-			if serr != nil {
-				continue
-			}
-			if sevent != nil {
-				if pe := sec.platform.HandleEvent(sevent); pe.Type != x11.EventTypeNone {
-					sec.platform.QueueEvent(pe)
-				}
-				return
-			}
+// hasPendingEvents reports whether PollEvents may return an event without
+// waiting, on the primary connection or any secondary one.
+func (p *x11Platform) hasPendingEvents() bool {
+	if p.inner.HasPendingEvents() {
+		return true
+	}
+	p.secondaryMu.RLock()
+	defer p.secondaryMu.RUnlock()
+	for _, sec := range p.secondaries {
+		if sec.platform.HasPendingEvents() {
+			return true
 		}
 	}
+	return false
 }
 
 // WakeUp unblocks WaitEvents from any goroutine.
@@ -685,11 +711,20 @@ func (w *x11PlatformWindow) Destroy() {
 // --- waylandPlatformWindow implements PlatformWindow ---
 
 // waylandPlatformWindow wraps waylandPlatform to implement PlatformWindow.
-// Wayland opens one window, so every operation goes to the platform's own
-// connection and window state.
+// Every window shares the platform's connection and seat; win is its own
+// state, and win's handle its own surface (waylandPlatform.handleOf).
 type waylandPlatformWindow struct {
 	platform *waylandPlatform
 	id       WindowID
+	win      *waylandWindow // nil means the platform's first window
+}
+
+// window answers the window's state: win, or the platform's first window.
+func (w *waylandPlatformWindow) window() *waylandWindow {
+	if w.win != nil {
+		return w.win
+	}
+	return w.platform.primary
 }
 
 func (w *waylandPlatformWindow) ID() WindowID { return w.id }
@@ -721,11 +756,11 @@ func (w *waylandPlatformWindow) SetLayerKeyboardInteractivity(mode uint32) error
 }
 
 func (w *waylandPlatformWindow) libwayland() *wayland.LibwaylandHandle {
-	return w.platform.libwl
+	return w.platform.handleOf(w.window())
 }
 
 func (w *waylandPlatformWindow) LogicalSize() (int, int) {
-	wp := w.platform.primary
+	wp := w.window()
 	wp.eventMu.Lock()
 	defer wp.eventMu.Unlock()
 	return wp.width, wp.height
@@ -763,7 +798,7 @@ func (w *waylandPlatformWindow) ScaleFactor() float64 {
 }
 
 func (w *waylandPlatformWindow) ShouldClose() bool {
-	wp := w.platform.primary
+	wp := w.window()
 	wp.eventMu.Lock()
 	defer wp.eventMu.Unlock()
 	return wp.shouldClose
@@ -803,7 +838,7 @@ func (w *waylandPlatformWindow) RequestSize(width, height int) {
 	// compositor learns the size. Setting only the buffer size left the
 	// geometry at the old size, and the compositor's next configure (on
 	// focus change or minimize) put the old size back (#608).
-	resized := w.platform.primary.requestSize(width, height, tiled, func() {
+	resized := w.window().requestSize(width, height, tiled, func() {
 		if libwl != nil {
 			libwl.RequestContentSize(width, height)
 		}
@@ -858,7 +893,7 @@ func (w *waylandPlatformWindow) PrepareFrame() PrepareFrameResult {
 	}
 
 	// Detect scale change (ADR-059).
-	wp := w.platform.primary
+	wp := w.window()
 	wp.eventMu.Lock()
 	scaleChanged := wp.lastScale != 0 && wp.lastScale != scale
 	if scaleChanged {
@@ -888,23 +923,23 @@ func (w *waylandPlatformWindow) PrepareFrame() PrepareFrameResult {
 }
 
 func (w *waylandPlatformWindow) SetCursor(cursorID int) {
-	w.platform.SetCursor(cursorID)
+	w.platform.setCursor(w.window(), cursorID)
 }
 
 func (w *waylandPlatformWindow) SetCursorMode(mode int) {
-	w.platform.SetCursorMode(mode)
+	w.platform.setCursorMode(w.window(), mode)
 }
 
 func (w *waylandPlatformWindow) CursorMode() int {
-	return w.platform.CursorMode()
+	return w.window().getCursorMode()
 }
 
 func (w *waylandPlatformWindow) SetRawMouseMotion(enabled bool) {
-	w.platform.SetRawMouseMotion(enabled)
+	w.window().setRawMouseMotion(enabled)
 }
 
 func (w *waylandPlatformWindow) RawMouseMotion() bool {
-	return w.platform.RawMouseMotion()
+	return w.window().getRawMouseMotion()
 }
 
 func (w *waylandPlatformWindow) RawMouseMotionSupported() bool {
@@ -940,32 +975,32 @@ func (w *waylandPlatformWindow) CancelFrameSync() {
 }
 
 func (w *waylandPlatformWindow) SetFrameless(frameless bool) {
-	w.platform.SetFrameless(frameless)
+	w.window().setFrameless(frameless)
 }
 
 func (w *waylandPlatformWindow) IsFrameless() bool {
-	return w.platform.IsFrameless()
+	return w.window().isFrameless()
 }
 
 func (w *waylandPlatformWindow) SetHitTestCallback(fn func(x, y float64) gpucontext.HitTestResult) {
-	w.platform.SetHitTestCallback(fn)
+	w.window().setHitTestCallback(fn)
 }
 
-func (w *waylandPlatformWindow) Minimize()         { w.platform.Minimize() }
-func (w *waylandPlatformWindow) Maximize()         { w.platform.Maximize() }
-func (w *waylandPlatformWindow) IsMaximized() bool { return w.platform.IsMaximized() }
+func (w *waylandPlatformWindow) Minimize()         { w.platform.minimize(w.window()) }
+func (w *waylandPlatformWindow) Maximize()         { w.platform.maximize(w.window()) }
+func (w *waylandPlatformWindow) IsMaximized() bool { return w.window().isMaximized() }
 
 func (w *waylandPlatformWindow) SetFullscreen(fullscreen bool) {
-	w.platform.SetFullscreen(fullscreen)
+	w.platform.setFullscreen(w.window(), fullscreen)
 }
 
 func (w *waylandPlatformWindow) IsFullscreen() bool {
-	return w.platform.IsFullscreen()
+	return w.window().isFullscreen()
 }
 
 // Close requests this window close.
 func (w *waylandPlatformWindow) Close() {
-	w.platform.CloseWindow()
+	w.platform.closeWindow(w.window())
 }
 
 // ShowsOnFirstFrame reports that presenting a buffer makes the toplevel visible.
@@ -1016,14 +1051,16 @@ func (w *waylandPlatformWindow) FrameCallbackReady() bool {
 }
 
 func (w *waylandPlatformWindow) SetHeaderAlignment(alignment int) {
-	if w.platform.libwl != nil {
-		w.platform.libwl.SetCSDTitleAlignment(alignment)
+	if libwl := w.libwayland(); libwl != nil {
+		libwl.SetCSDTitleAlignment(alignment)
 	}
 }
 
 // StartDrag initiates an outgoing drag-and-drop via Wayland wl_data_device.start_drag.
+// The data device is the connection's, so the drag starts from the
+// connection's first window whichever window asks.
 func (w *waylandPlatformWindow) StartDrag(paths []string, done func(DragResult)) {
-	libwl := w.libwayland()
+	libwl := w.platform.libwl
 	if libwl == nil {
 		if done != nil {
 			done(DragCancelled)
@@ -1050,8 +1087,10 @@ func (w *waylandPlatformWindow) StartDrag(paths []string, done func(DragResult))
 	}
 }
 
+// Destroy destroys the window and leaves the connection and the other
+// windows open. The connection itself goes with platform.Destroy().
 func (w *waylandPlatformWindow) Destroy() {
-	// Destruction handled by platform.Destroy()
+	w.platform.destroyWindow(w.window())
 }
 
 // --- PlatformManager implementation on waylandPlatform ---
@@ -1090,16 +1129,16 @@ func (p *waylandPlatform) Init() error {
 }
 
 // CreateWindow creates a Wayland window with the given configuration.
-// The first call initializes the connection. Wayland opens one window: a
-// later call returns errWaylandSecondWindow and opens nothing, since a
-// window on a connection of its own would receive no input from the seat.
+// The first call initializes the connection. A later call opens another
+// xdg_toplevel on the same connection (createSecondaryWindow): a window on a
+// connection of its own would receive no input from the seat.
 func (p *waylandPlatform) CreateWindow(config Config) (PlatformWindow, error) {
 	// TODO(#361, ADR-060): Wayland transparency — explicitly call
 	// wl_surface_set_opaque_region(NULL) when config.Transparent is set.
 	// For now Config.Transparent is silently ignored: Wayland surfaces have
 	// no opaque region by default, so surface alpha already composites.
 	if p.libwl != nil {
-		return nil, errWaylandSecondWindow
+		return p.createSecondaryWindow(config)
 	}
 
 	if err := p.initSingleConnection(config); err != nil {
@@ -1108,7 +1147,7 @@ func (p *waylandPlatform) CreateWindow(config Config) (PlatformWindow, error) {
 	id := NewWindowID()
 	p.primaryWindowID = id
 	p.primary.winID = id
-	win := &waylandPlatformWindow{platform: p, id: id}
+	win := &waylandPlatformWindow{platform: p, id: id, win: p.primary}
 	p.menu.window = win
 	p.menu.attachWindow(0)
 
@@ -1252,6 +1291,7 @@ func (p *waylandPlatform) initSingleConnection(config Config) error { //nolint:g
 		return fmt.Errorf("wayland: failed to open libwayland: %w", err)
 	}
 	p.libwl = libwl
+	p.addWindow(libwl.Surface(), p.primary) // input for its surface goes to it
 	if err := libwl.SetupFractionalScale(fractionalName, fractionalVersion, viewporterName, viewporterVersion); err != nil {
 		logger().Warn("fractional scale setup failed", "err", err)
 	}
@@ -1413,21 +1453,24 @@ func (p *waylandPlatform) initSingleConnection(config Config) error { //nolint:g
 					if w == nil {
 						w = p.primary
 					}
+					p.winMu.Lock()
+					p.dragWindow = w
+					p.winMu.Unlock()
 					w.queueEvent(Event{Type: EventDragEnter, DragX: x, DragY: y})
 					p.WakeUp()
 				},
 				OnDragMove: func(x, y float64) {
 					// Motion events don't carry surface — use same window as enter.
-					w := p.primary
+					w := p.takeDragWindow(false)
 					w.queueEvent(Event{Type: EventDragMove, DragX: x, DragY: y})
 				},
 				OnDragDrop: func(paths []string, x, y float64) {
-					w := p.primary
+					w := p.takeDragWindow(true)
 					w.queueEvent(Event{Type: EventDragDrop, DragPaths: paths, DragX: x, DragY: y})
 					p.WakeUp()
 				},
 				OnDragLeave: func() {
-					w := p.primary
+					w := p.takeDragWindow(true)
 					w.queueEvent(Event{Type: EventDragLeave})
 				},
 			})
@@ -1460,7 +1503,7 @@ func (p *waylandPlatform) initSingleConnection(config Config) error { //nolint:g
 		needCSD = false
 	}
 	if needCSD && !config.Frameless {
-		if err := p.initCSD(config); err != nil {
+		if err := p.initCSD(p.primary, config); err != nil {
 			logger().Warn("CSD initialization failed, running without decorations", "err", err)
 		}
 	}
@@ -1474,8 +1517,9 @@ func (p *waylandPlatform) initSingleConnection(config Config) error { //nolint:g
 
 // initCSD initializes Client-Side Decorations when SSD is unavailable.
 // Creates subsurfaces on the C display (same connection as main surface).
-func (p *waylandPlatform) initCSD(config Config) error {
-	if p.libwl == nil {
+func (p *waylandPlatform) initCSD(w *waylandWindow, config Config) error {
+	libwl := p.handleOf(w)
+	if libwl == nil {
 		return fmt.Errorf("libwayland-client not available for CSD")
 	}
 
@@ -1495,7 +1539,7 @@ func (p *waylandPlatform) initCSD(config Config) error {
 		seatVersion = seatGlobal.Version
 	}
 
-	if err := p.libwl.SetupCSD(
+	if err := libwl.SetupCSD(
 		subcompGlobal.Name, subcompGlobal.Version,
 		shmGlobal.Name, shmGlobal.Version,
 		seatName, seatVersion,
@@ -1504,12 +1548,7 @@ func (p *waylandPlatform) initCSD(config Config) error {
 		nil, // DefaultCSDPainter
 		func() {
 			logger().Info("CSD close button pressed")
-			w := p.primary
-			w.eventMu.Lock()
-			w.shouldClose = true
-			w.eventMu.Unlock()
-			w.queueEvent(Event{Type: EventClose, WindowID: p.primaryWindowID})
-			p.WakeUp() // unblock WaitEvents so main loop sees shouldClose
+			p.requestClose(w)
 		},
 	); err != nil {
 		return fmt.Errorf("CSD setup: %w", err)
@@ -1524,14 +1563,31 @@ func (p *waylandPlatform) initCSD(config Config) error {
 
 // setupInputCallbacks creates Go-side input callbacks and wires them to
 // the LibwaylandHandle. These callbacks are invoked by goffi from C context.
-// All per-window state access goes through p.primary.
+// The seat is the connection's: enter events name the surface of the window
+// they are for, and the events after them go to that window (pointerFocus,
+// keyboardFocus, touchWindows). The keyboard state (xkb, modifiers, repeat)
+// stays on p.primary, the seat window, for every window.
+func (p *waylandPlatform) setupInputCallbacks() {
+	p.libwl.SetInputCallbacks(p.inputCallbacks())
+}
+
+// inputCallbacks answers the connection's input callbacks (setupInputCallbacks).
 //
 //nolint:gocognit,maintidx // callback setup is inherently complex but well-structured per event type
-func (p *waylandPlatform) setupInputCallbacks() {
-	w := p.primary
-	cb := &wayland.InputCallbacks{
+func (p *waylandPlatform) inputCallbacks() *wayland.InputCallbacks {
+	seat := p.primary
+	tl := p.toplevelCallbacks(seat)
+	return &wayland.InputCallbacks{
 		// Pointer events
-		OnPointerEnter: func(serial uint32, x, y float64) {
+		OnPointerEnter: func(serial uint32, surface uintptr, x, y float64) {
+			w := p.findWaylandWindowBySurface(surface)
+			if w == nil {
+				return
+			}
+			p.winMu.Lock()
+			p.pointerFocus = w
+			p.winMu.Unlock()
+
 			w.pointerMu.Lock()
 			w.pointerX = x
 			w.pointerY = y
@@ -1542,8 +1598,8 @@ func (p *waylandPlatform) setupInputCallbacks() {
 			// Wayland requires the client to explicitly set the cursor after
 			// wl_pointer.enter; without this the pointer becomes invisible.
 			// GLFW applies the same fix at wl_window.c:1322. A locked
-			// pointer stays hidden.
-			p.applyCursor()
+			// pointer stays hidden. Each window shows its own cursor.
+			p.applyCursor(w)
 
 			w.dispatchPointerEvent(gpucontext.PointerEvent{
 				Type:        gpucontext.PointerEnter,
@@ -1560,7 +1616,15 @@ func (p *waylandPlatform) setupInputCallbacks() {
 				Timestamp:   w.eventTimestamp(),
 			})
 		},
-		OnPointerLeave: func(serial uint32) {
+		OnPointerLeave: func(serial uint32, surface uintptr) {
+			p.winMu.Lock()
+			w := p.pointerFocus
+			p.pointerFocus = nil
+			p.winMu.Unlock()
+			if w == nil {
+				return
+			}
+
 			w.pointerMu.Lock()
 			x := w.pointerX
 			y := w.pointerY
@@ -1583,6 +1647,10 @@ func (p *waylandPlatform) setupInputCallbacks() {
 			})
 		},
 		OnPointerMotion: func(timeMs uint32, x, y float64) {
+			w := p.pointerWindow()
+			if w == nil {
+				return
+			}
 			w.pointerMu.Lock()
 			if !w.pointerIn {
 				w.pointerMu.Unlock()
@@ -1616,10 +1684,14 @@ func (p *waylandPlatform) setupInputCallbacks() {
 		},
 		OnPointerButton: func(serial, timeMs, button, state uint32) {
 			// Store the serial for outgoing drag source (start_drag requires it).
-			if state == wayland.PointerButtonStatePressed {
+			if state == wayland.PointerButtonStatePressed && p.libwl != nil {
 				p.libwl.SetLastButtonSerial(serial)
 			}
 
+			w := p.pointerWindow()
+			if w == nil {
+				return
+			}
 			w.pointerMu.Lock()
 			if !w.pointerIn {
 				w.pointerMu.Unlock()
@@ -1668,35 +1740,61 @@ func (p *waylandPlatform) setupInputCallbacks() {
 				Timestamp:   w.eventTimestamp(),
 			})
 		},
-		OnPointerAxisNotches: w.holdScrollNotches,
-		OnPointerAxis:        w.dispatchPointerAxis,
+		OnPointerAxisNotches: func(axis uint32, notches float64) {
+			if w := p.pointerWindow(); w != nil {
+				w.holdScrollNotches(axis, notches)
+			}
+		},
+		OnPointerAxis: func(timeMs, axis uint32, value float64) {
+			if w := p.pointerWindow(); w != nil {
+				w.dispatchPointerAxis(timeMs, axis, value)
+			}
+		},
 
 		// Keyboard events
 		OnKeyboardKeymap: func(format uint32, fd int, size uint32) {
 			if format != wayland.KeyboardKeymapFormatXKBV1 {
 				return
 			}
-			if w.xkb != nil {
-				if err := w.xkb.SetKeymapFromFD(fd, size); err != nil {
+			if seat.xkb != nil {
+				if err := seat.xkb.SetKeymapFromFD(fd, size); err != nil {
 					logger().Warn("xkbcommon: failed to load keymap from compositor", "err", err)
 				}
 			}
 		},
-		OnKeyboardEnter: func(serial uint32, keys []uint32) {
-			w.pointerMu.Lock()
-			w.keyboardFocused = true
-			w.pointerMu.Unlock()
-			w.queueEvent(Event{Type: EventFocus, Focused: true})
+		OnKeyboardEnter: func(serial uint32, surface uintptr, keys []uint32) {
+			target := p.findWaylandWindowBySurface(surface)
+			if target == nil {
+				return
+			}
+			p.winMu.Lock()
+			p.keyboardFocus = target
+			p.winMu.Unlock()
+			seat.pointerMu.Lock()
+			seat.keyboardFocused = true
+			seat.keyTarget = target.winID
+			seat.pointerMu.Unlock()
+			target.queueEvent(Event{Type: EventFocus, Focused: true})
 		},
-		OnKeyboardLeave: func(serial uint32) {
-			w.pointerMu.Lock()
-			w.keyboardFocused = false
-			w.pointerMu.Unlock()
+		OnKeyboardLeave: func(serial uint32, surface uintptr) {
+			p.winMu.Lock()
+			target := p.keyboardFocus
+			p.keyboardFocus = nil
+			p.winMu.Unlock()
+			seat.pointerMu.Lock()
+			seat.keyboardFocused = false
+			seat.keyTarget = 0
+			seat.pointerMu.Unlock()
 			// Cancel any active key repeat on focus lost (ADR-033)
-			w.cancelAllKeyRepeat()
-			w.queueEvent(Event{Type: EventFocus, Focused: false})
+			seat.cancelAllKeyRepeat()
+			if target == nil {
+				// Its window was destroyed, which reported the loss.
+				return
+			}
+			target.queueEvent(Event{Type: EventFocus, Focused: false})
 		},
 		OnKeyboardKey: func(serial, timeMs, key, state uint32) {
+			w := seat
 			w.pointerMu.RLock()
 			focused := w.keyboardFocused
 			w.pointerMu.RUnlock()
@@ -1720,7 +1818,7 @@ func (p *waylandPlatform) setupInputCallbacks() {
 			// Control characters (C0, DEL, C1) are filtered instead (GLFW pattern).
 			if pressed {
 				if r := w.keycodeToRune(key); x11.IsTextRune(r) {
-					w.queueEvent(Event{Type: EventChar, Char: r})
+					w.queueKeyEvent(Event{Type: EventChar, Char: r})
 				}
 			}
 
@@ -1732,6 +1830,7 @@ func (p *waylandPlatform) setupInputCallbacks() {
 			}
 		},
 		OnKeyboardModifiers: func(serial, modsDepressed, modsLatched, modsLocked, group uint32) {
+			w := seat
 			w.pointerMu.Lock()
 			w.modifiers = evdevModsToModifiers(modsDepressed, modsLocked)
 			w.pointerMu.Unlock()
@@ -1743,30 +1842,58 @@ func (p *waylandPlatform) setupInputCallbacks() {
 			}
 		},
 		OnKeyboardRepeat: func(rate, delay int32) {
-			w.repeatMu.Lock()
-			w.repeatRate = rate
-			w.repeatDelay = delay
-			w.repeatMu.Unlock()
+			seat.repeatMu.Lock()
+			seat.repeatRate = rate
+			seat.repeatDelay = delay
+			seat.repeatMu.Unlock()
 		},
 
 		// Touch events
-		OnTouchDown: func(serial, timeMs uint32, id int32, x, y float64) {
+		OnTouchDown: func(serial, timeMs uint32, surface uintptr, id int32, x, y float64) {
+			w := p.findWaylandWindowBySurface(surface)
+			if w == nil {
+				return
+			}
+			p.winMu.Lock()
+			if p.touchWindows == nil {
+				p.touchWindows = make(map[int32]*waylandWindow)
+			}
+			p.touchWindows[id] = w
+			p.winMu.Unlock()
 			t := w.touchDown(id, x, y)
 			w.dispatchPointerEvent(w.touchEvent(gpucontext.PointerDown, id, t))
 		},
 		OnTouchUp: func(serial, timeMs uint32, id int32) {
+			p.winMu.Lock()
+			w := p.touchWindows[id]
+			delete(p.touchWindows, id)
+			p.winMu.Unlock()
+			if w == nil {
+				return
+			}
 			if t, ok := w.touchUp(id); ok {
 				w.dispatchPointerEvent(w.touchEvent(gpucontext.PointerUp, id, t))
 			}
 		},
 		OnTouchMotion: func(timeMs uint32, id int32, x, y float64) {
+			p.winMu.Lock()
+			w := p.touchWindows[id]
+			p.winMu.Unlock()
+			if w == nil {
+				return
+			}
 			if t, ok := w.touchMove(id, x, y); ok {
 				w.dispatchPointerEvent(w.touchEvent(gpucontext.PointerMove, id, t))
 			}
 		},
 		OnTouchCancel: func() {
-			for id, t := range w.touchCancel() {
-				w.dispatchPointerEvent(w.touchEvent(gpucontext.PointerCancel, id, t))
+			p.winMu.Lock()
+			clear(p.touchWindows)
+			p.winMu.Unlock()
+			for _, w := range p.allWindows() {
+				for id, t := range w.touchCancel() {
+					w.dispatchPointerEvent(w.touchEvent(gpucontext.PointerCancel, id, t))
+				}
 			}
 		},
 
@@ -1778,17 +1905,30 @@ func (p *waylandPlatform) setupInputCallbacks() {
 			logger().Debug("wayland: pointer lock deactivated by compositor")
 		},
 		OnRelativePointerMotion: func(_ uint64, dx, dy, dxUnaccel, dyUnaccel float64) {
+			p.winMu.Lock()
+			w := p.constrained
+			p.winMu.Unlock()
+			if w == nil {
+				w = seat
+			}
 			w.dispatchRelativeMotion(dx, dy, dxUnaccel, dyUnaccel)
 		},
 
 		// toplevel and layer-surface events
+		OnClose:         tl.OnClose,
+		OnToplevelState: tl.OnToplevelState,
+		OnConfigure:     tl.OnConfigure,
+	}
+}
+
+// toplevelCallbacks answers the xdg_toplevel (or layer surface) callbacks of
+// window w: OnClose, OnToplevelState and OnConfigure. Every window has its
+// own; for the first window they are part of the connection's callbacks.
+func (p *waylandPlatform) toplevelCallbacks(w *waylandWindow) *wayland.InputCallbacks {
+	return &wayland.InputCallbacks{
 		OnClose: func() {
-			logger().Info("wayland: close event from compositor")
-			w.eventMu.Lock()
-			w.shouldClose = true
-			w.eventMu.Unlock()
-			w.queueEvent(Event{Type: EventClose, WindowID: p.primaryWindowID})
-			p.WakeUp() // unblock WaitEvents so main loop sees shouldClose
+			logger().Info("wayland: close event from compositor", "window", w.winID)
+			p.requestClose(w)
 		},
 		// The compositor decides the toplevel states; IsMaximized,
 		// IsFullscreen and the Maximize/SetFullscreen toggles follow it.
@@ -1799,76 +1939,83 @@ func (p *waylandPlatform) setupInputCallbacks() {
 			w.eventMu.Unlock()
 		},
 		OnConfigure: func(width, height int32, activated bool) {
-			logger().Debug("wayland toplevel.configure", "rawW", width, "rawH", height, "activated", activated)
-			w.eventMu.Lock()
-			defer w.eventMu.Unlock()
-
-			// Emit EventFocus when Activated state changes (#273).
-			if activated != w.activated {
-				w.activated = activated
-				w.queueEvent(Event{Type: EventFocus, Focused: activated, WindowID: p.primaryWindowID})
-			}
-
-			isMaximized := p.libwl != nil && p.libwl.CSDActive() && p.libwl.IsMaximized()
-
-			// Save pre-maximize size ONLY when transitioning TO maximized.
-			// Don't overwrite on every configure — restore needs the original size.
-			if isMaximized && w.savedWidth == 0 && w.width > 0 {
-				w.savedWidth = w.width
-				w.savedHeight = w.height
-			}
-			// Clear saved size when restored (so next maximize saves fresh)
-			if !isMaximized && w.savedWidth > 0 && width > 0 {
-				w.savedWidth = 0
-				w.savedHeight = 0
-			}
-
-			// Width/height of 0 means client can choose — restore to saved size.
-			if width == 0 && height == 0 && w.savedWidth > 0 {
-				width = int32(w.savedWidth)
-				height = int32(w.savedHeight)
-				w.savedWidth = 0
-				w.savedHeight = 0
-			}
-			if width > 0 && height > 0 {
-				newWidth := int(width)
-				newHeight := int(height)
-
-				// Content size from configure dimensions (winit/GTK4 enterprise pattern):
-				//   Normal:     configure = content size (geometry at 0,0)
-				//   Maximize:   configure = geometry size, subtract tbH for content
-				//   Fullscreen: configure = full screen, no subtraction (all CSD hidden)
-				vulkanW := newWidth
-				vulkanH := newHeight
-				isFullscreen := p.libwl != nil && p.libwl.CSDActive() && p.libwl.IsFullscreen()
-				if !isFullscreen && isMaximized && p.libwl != nil && p.libwl.CSDActive() {
-					tbH, _ := p.libwl.CSDBorders()
-					vulkanH = newHeight - tbH
-					if vulkanH < 1 {
-						vulkanH = 1
-					}
-				}
-				logger().Debug("wayland configure", "vulkanW", vulkanW, "vulkanH", vulkanH)
-				if vulkanW != w.width || vulkanH != w.height {
-					w.width = vulkanW
-					w.height = vulkanH
-					w.events.Push(Event{
-						Type:           EventResize,
-						Width:          vulkanW,
-						Height:         vulkanH,
-						PhysicalWidth:  vulkanW,
-						PhysicalHeight: vulkanH,
-					})
-					// Schedule CSD resize for xdgSurfaceConfigureCb (after ack_configure).
-					if p.libwl != nil && p.libwl.CSDActive() {
-						p.libwl.SetPendingCSDResize(vulkanW, vulkanH)
-					}
-				}
-			}
+			p.configureWindow(w, width, height, activated)
 		},
 	}
+}
 
-	p.libwl.SetInputCallbacks(cb)
+// configureWindow applies an xdg_toplevel.configure to window w: focus from
+// the activated state, and the size, net of the client-side decorations.
+func (p *waylandPlatform) configureWindow(w *waylandWindow, width, height int32, activated bool) {
+	logger().Debug("wayland toplevel.configure", "window", w.winID, "rawW", width, "rawH", height, "activated", activated)
+	// nil while a window opened after the first waits for its first configure.
+	libwl := p.handleOf(w)
+	csd := libwl != nil && libwl.CSDActive()
+
+	w.eventMu.Lock()
+	defer w.eventMu.Unlock()
+
+	// Emit EventFocus when Activated state changes (#273).
+	if activated != w.activated {
+		w.activated = activated
+		w.queueEvent(Event{Type: EventFocus, Focused: activated})
+	}
+
+	isMaximized := csd && libwl.IsMaximized()
+
+	// Save pre-maximize size ONLY when transitioning TO maximized.
+	// Don't overwrite on every configure — restore needs the original size.
+	if isMaximized && w.savedWidth == 0 && w.width > 0 {
+		w.savedWidth = w.width
+		w.savedHeight = w.height
+	}
+	// Clear saved size when restored (so next maximize saves fresh)
+	if !isMaximized && w.savedWidth > 0 && width > 0 {
+		w.savedWidth = 0
+		w.savedHeight = 0
+	}
+
+	// Width/height of 0 means client can choose — restore to saved size.
+	if width == 0 && height == 0 && w.savedWidth > 0 {
+		width = int32(w.savedWidth)
+		height = int32(w.savedHeight)
+		w.savedWidth = 0
+		w.savedHeight = 0
+	}
+	if width <= 0 || height <= 0 {
+		return
+	}
+	// Content size from configure dimensions (winit/GTK4 enterprise pattern):
+	//   Normal:     configure = content size (geometry at 0,0)
+	//   Maximize:   configure = geometry size, subtract tbH for content
+	//   Fullscreen: configure = full screen, no subtraction (all CSD hidden)
+	vulkanW := int(width)
+	vulkanH := int(height)
+	isFullscreen := csd && libwl.IsFullscreen()
+	if !isFullscreen && isMaximized {
+		tbH, _ := libwl.CSDBorders()
+		vulkanH = int(height) - tbH
+		if vulkanH < 1 {
+			vulkanH = 1
+		}
+	}
+	logger().Debug("wayland configure", "vulkanW", vulkanW, "vulkanH", vulkanH)
+	if vulkanW == w.width && vulkanH == w.height {
+		return
+	}
+	w.width = vulkanW
+	w.height = vulkanH
+	w.queueEvent(Event{
+		Type:           EventResize,
+		Width:          vulkanW,
+		Height:         vulkanH,
+		PhysicalWidth:  vulkanW,
+		PhysicalHeight: vulkanH,
+	})
+	// Schedule CSD resize for xdgSurfaceConfigureCb (after ack_configure).
+	if csd {
+		libwl.SetPendingCSDResize(vulkanW, vulkanH)
+	}
 }
 
 // mapWaylandButton maps a Linux evdev button code to gpucontext.Button.
@@ -1914,11 +2061,21 @@ func (w *waylandWindow) getButtons() gpucontext.Buttons {
 	return w.buttons
 }
 
-// getModifiers returns the current modifier state (thread-safe).
+// getModifiers returns the current modifier state (thread-safe), which is
+// the seat's: the same for every window.
 func (w *waylandWindow) getModifiers() gpucontext.Modifiers {
-	w.pointerMu.RLock()
-	defer w.pointerMu.RUnlock()
-	return w.modifiers
+	k := w.keyboard()
+	k.pointerMu.RLock()
+	defer k.pointerMu.RUnlock()
+	return k.modifiers
+}
+
+// keyboard answers the window that keeps the seat's keyboard state.
+func (w *waylandWindow) keyboard() *waylandWindow {
+	if w.seat != nil {
+		return w.seat
+	}
+	return w
 }
 
 // keycodeToRune converts an evdev keycode to a printable rune.
@@ -2116,7 +2273,21 @@ func (w *waylandWindow) dispatchKeyEvent(key gpucontext.Key, mods gpucontext.Mod
 	if !pressed {
 		evType = EventKeyUp
 	}
-	w.queueEvent(Event{Type: evType, Key: key, Mods: mods, Payload: keyEventPayload(layoutText)})
+	w.queueKeyEvent(Event{Type: evType, Key: key, Mods: mods, Payload: keyEventPayload(layoutText)})
+}
+
+// queueKeyEvent queues a keyboard event of the seat window w for the window
+// with the keyboard focus (keyTarget), or for w itself.
+func (w *waylandWindow) queueKeyEvent(event Event) {
+	w.pointerMu.RLock()
+	target := w.keyTarget
+	w.pointerMu.RUnlock()
+	if target == 0 {
+		w.queueEvent(event)
+		return
+	}
+	event.WindowID = target
+	w.events.Push(event)
 }
 
 // queueEvent pushes a platform event to the window's ring buffer queue,
@@ -2248,7 +2419,7 @@ func (w *waylandWindow) emitKeyRepeats(evdevKey uint32, gpuKey gpucontext.Key, r
 	for range repeats {
 		w.dispatchKeyEvent(gpuKey, mods, true, layoutText)
 		if r := w.keycodeToRune(evdevKey); x11.IsTextRune(r) {
-			w.queueEvent(Event{Type: EventChar, Char: r})
+			w.queueKeyEvent(Event{Type: EventChar, Char: r})
 		}
 	}
 }
@@ -2949,17 +3120,22 @@ func (p *waylandPlatform) PollEvents() Event {
 	if p.libwl != nil {
 		// Read from socket + dispatch default queue (xdg, pointer, keyboard, touch)
 		if err := p.libwl.DispatchDefaultQueue(); err != nil {
-			logger().Error("wayland dispatch error — closing window", "error", err)
-			w.eventMu.Lock()
-			w.shouldClose = true
-			w.eventMu.Unlock()
-			w.queueEvent(Event{Type: EventClose, WindowID: p.primaryWindowID, Forced: true})
+			logger().Error("wayland dispatch error — closing windows", "error", err)
+			// The connection is lost for every window on it.
+			for _, win := range p.allWindows() {
+				win.eventMu.Lock()
+				win.shouldClose = true
+				win.eventMu.Unlock()
+				win.queueEvent(Event{Type: EventClose, Forced: true})
+			}
 		}
 
-		// Dispatch CSD events (separate queue, read by DispatchDefaultQueue above)
-		if p.libwl.CSDActive() {
-			if err := p.libwl.DispatchCSDEvents(); err != nil {
-				logger().Error("CSD dispatch error", "error", err)
+		// Dispatch CSD events (separate queues, read by DispatchDefaultQueue above)
+		for _, win := range p.allWindows() {
+			if libwl := p.handleOf(win); libwl != nil && libwl.CSDActive() {
+				if err := libwl.DispatchCSDEvents(); err != nil {
+					logger().Error("CSD dispatch error", "error", err)
+				}
 			}
 		}
 
@@ -3319,25 +3495,34 @@ func (p *waylandPlatform) ScaleFactor() float64 {
 	return 1.0
 }
 
-// SetCursor changes the mouse cursor shape using wp_cursor_shape_manager_v1.
+// SetCursor changes the first window's cursor shape; see setCursor.
+func (p *waylandPlatform) SetCursor(cursorID int) {
+	p.setCursor(p.primary, cursorID)
+}
+
+// setCursor changes window w's cursor shape using wp_cursor_shape_manager_v1.
 // Falls back to no-op if the compositor does not support the protocol.
 // Caches current shape to avoid redundant protocol messages (winit PR #1116 pattern).
-func (p *waylandPlatform) SetCursor(cursorID int) {
-	w := p.primary
+// The pointer is the seat's: the shape shows while the pointer is over w,
+// and again each time it enters w.
+func (p *waylandPlatform) setCursor(w *waylandWindow, cursorID int) {
 	if w == nil {
 		return
 	}
 	w.pointerMu.Lock()
 	w.requestedCursor = cursorID
 	w.pointerMu.Unlock()
-	p.applyCursor()
+	p.applyCursor(w)
 }
 
-// applyCursor shows the requested cursor shape, or hides the cursor while
-// the pointer is locked.
-func (p *waylandPlatform) applyCursor() {
-	w := p.primary
+// applyCursor shows window w's requested cursor shape, or hides the cursor
+// while w's pointer is locked. It does nothing while the pointer is over
+// another window, which shows its own.
+func (p *waylandPlatform) applyCursor(w *waylandWindow) {
 	if p.libwl == nil || w == nil {
+		return
+	}
+	if focus := p.pointerWindow(); focus != w {
 		return
 	}
 	w.pointerMu.Lock()
@@ -3361,27 +3546,26 @@ func (p *waylandPlatform) applyCursor() {
 	w.pointerMu.Unlock()
 }
 
-// SetCursorMode sets cursor confinement/lock mode on Wayland.
+// setCursorMode sets cursor confinement/lock mode on window w.
 // 0=normal, 1=locked (hidden + pointer lock + relative deltas), 2=confined (visible + confined to surface).
 // Uses zwp_pointer_constraints_v1 for lock/confine and zwp_relative_pointer_v1 for relative motion.
-func (p *waylandPlatform) SetCursorMode(mode int) {
+// The seat's pointer has one constraint at a time: a window that takes it
+// returns the window that held it to normal mode.
+func (p *waylandPlatform) setCursorMode(w *waylandWindow, mode int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	w := p.primary
-	w.pointerMu.Lock()
-	currentMode := w.cursorMode
-	w.pointerMu.Unlock()
-
+	currentMode := w.getCursorMode()
 	if mode == currentMode {
 		return
 	}
 
-	if p.libwl == nil {
+	libwl := p.handleOf(w)
+	if p.libwl == nil || libwl == nil {
 		return
 	}
 
-	surface := p.libwl.Surface()
+	surface := libwl.Surface()
 	pointer := p.libwl.InputPointer()
 	if surface == 0 || pointer == 0 {
 		logger().Warn("wayland: SetCursorMode requires surface and pointer", "mode", mode)
@@ -3390,6 +3574,16 @@ func (p *waylandPlatform) SetCursorMode(mode int) {
 
 	// Release any existing constraints before applying new mode
 	p.releasePointerConstraints()
+	p.winMu.Lock()
+	previous := p.constrained
+	p.constrained = nil
+	p.winMu.Unlock()
+	if previous != nil && previous != w {
+		previous.pointerMu.Lock()
+		previous.cursorMode = 0
+		previous.pointerMu.Unlock()
+		p.applyCursor(previous)
+	}
 
 	switch mode {
 	case 1: // Locked — hide cursor, lock pointer, receive relative deltas
@@ -3414,7 +3608,8 @@ func (p *waylandPlatform) SetCursorMode(mode int) {
 		w.pointerMu.Lock()
 		w.cursorMode = 1
 		w.pointerMu.Unlock()
-		p.applyCursor() // hides it
+		p.setConstrained(w)
+		p.applyCursor(w) // hides it
 
 	case 2: // Confined — cursor visible but confined to surface bounds
 		if !p.libwl.HasPointerConstraints() {
@@ -3430,19 +3625,27 @@ func (p *waylandPlatform) SetCursorMode(mode int) {
 		w.pointerMu.Lock()
 		w.cursorMode = 2
 		w.pointerMu.Unlock()
-		p.applyCursor() // shows it again after locked mode
+		p.setConstrained(w)
+		p.applyCursor(w) // shows it again after locked mode
 
 	default: // Normal (0) — constraints were released above; show the cursor
 		w.pointerMu.Lock()
 		w.cursorMode = 0
 		w.pointerMu.Unlock()
-		p.applyCursor()
+		p.applyCursor(w)
 	}
 
 	// Flush to send all protocol requests immediately
 	if err := p.libwl.Flush(); err != nil {
 		logger().Warn("wayland: flush failed after SetCursorMode", "err", err)
 	}
+}
+
+// setConstrained records w as the window holding the pointer constraint.
+func (p *waylandPlatform) setConstrained(w *waylandWindow) {
+	p.winMu.Lock()
+	p.constrained = w
+	p.winMu.Unlock()
 }
 
 // releasePointerConstraints destroys all active pointer constraints and relative pointer.
@@ -3456,9 +3659,8 @@ func (p *waylandPlatform) releasePointerConstraints() {
 	p.libwl.DestroyRelativePointer()
 }
 
-// CursorMode returns the current cursor mode.
-func (p *waylandPlatform) CursorMode() int {
-	w := p.primary
+// getCursorMode returns the window's cursor mode.
+func (w *waylandWindow) getCursorMode() int {
 	w.pointerMu.RLock()
 	defer w.pointerMu.RUnlock()
 	return w.cursorMode
@@ -3471,100 +3673,93 @@ func (p *waylandPlatform) RawMouseMotionSupported() bool {
 	return p.libwl != nil && p.libwl.HasRelativePointerManager()
 }
 
-// SetRawMouseMotion selects the unaccelerated relative-pointer deltas for
+// SetRawMouseMotion selects raw mouse motion for the first window; see
+// waylandWindow.setRawMouseMotion.
+func (p *waylandPlatform) SetRawMouseMotion(enabled bool) {
+	if p.primary != nil {
+		p.primary.setRawMouseMotion(enabled)
+	}
+}
+
+// RawMouseMotion reports whether raw mouse motion was asked for the first
+// window.
+func (p *waylandPlatform) RawMouseMotion() bool {
+	return p.primary != nil && p.primary.getRawMouseMotion()
+}
+
+// setRawMouseMotion selects the unaccelerated relative-pointer deltas for
 // locked-mode PointerMove events. It takes effect on the next motion event;
 // no protocol request is needed, as every relative motion event carries both.
-func (p *waylandPlatform) SetRawMouseMotion(enabled bool) {
-	w := p.primary
-	if w == nil {
-		return
-	}
+func (w *waylandWindow) setRawMouseMotion(enabled bool) {
 	w.pointerMu.Lock()
 	w.rawMouseMotion = enabled
 	w.pointerMu.Unlock()
 }
 
-// RawMouseMotion reports whether raw mouse motion was asked for.
-func (p *waylandPlatform) RawMouseMotion() bool {
-	w := p.primary
-	if w == nil {
-		return false
-	}
+// getRawMouseMotion reports whether raw mouse motion was asked for.
+func (w *waylandWindow) getRawMouseMotion() bool {
 	w.pointerMu.RLock()
 	defer w.pointerMu.RUnlock()
 	return w.rawMouseMotion
 }
 
-// Frameless window support — waylandPlatform
+// Frameless window support — waylandWindow
 
-func (p *waylandPlatform) SetFrameless(frameless bool) {
-	w := p.primary
+func (w *waylandWindow) setFrameless(frameless bool) {
 	w.callbackMu.Lock()
 	w.frameless = frameless
 	w.callbackMu.Unlock()
 	// SSD/CSD mode switching on C display is not yet implemented.
-	// The decoration mode is set during Init based on config.Frameless.
+	// The decoration mode is set at window creation based on config.Frameless.
 }
 
-func (p *waylandPlatform) IsFrameless() bool {
-	w := p.primary
+func (w *waylandWindow) isFrameless() bool {
 	w.callbackMu.RLock()
 	defer w.callbackMu.RUnlock()
 	return w.frameless
 }
 
-func (p *waylandPlatform) SetHitTestCallback(fn func(x, y float64) gpucontext.HitTestResult) {
-	w := p.primary
+func (w *waylandWindow) setHitTestCallback(fn func(x, y float64) gpucontext.HitTestResult) {
 	w.callbackMu.Lock()
 	defer w.callbackMu.Unlock()
 	w.hitTestCallback = fn
 }
 
-func (p *waylandPlatform) Minimize() {
-	if p.libwl != nil && p.libwl.Toplevel() != 0 {
-		p.libwl.MarshalVoidOnToplevel(13) // xdg_toplevel.set_minimized = opcode 13
+func (p *waylandPlatform) minimize(w *waylandWindow) {
+	if libwl := p.handleOf(w); libwl != nil && libwl.Toplevel() != 0 {
+		libwl.MarshalVoidOnToplevel(13) // xdg_toplevel.set_minimized = opcode 13
 	}
 }
 
-func (p *waylandPlatform) Maximize() {
-	w := p.primary
-	w.eventMu.Lock()
-	maximized := w.maximized
-	w.eventMu.Unlock()
-
-	if p.libwl != nil && p.libwl.Toplevel() != 0 {
+func (p *waylandPlatform) maximize(w *waylandWindow) {
+	maximized := w.isMaximized()
+	if libwl := p.handleOf(w); libwl != nil && libwl.Toplevel() != 0 {
 		if maximized {
-			p.libwl.MarshalVoidOnToplevel(10) // unset_maximized = opcode 10
+			libwl.MarshalVoidOnToplevel(10) // unset_maximized = opcode 10
 		} else {
-			p.libwl.MarshalVoidOnToplevel(9) // set_maximized = opcode 9
+			libwl.MarshalVoidOnToplevel(9) // set_maximized = opcode 9
 		}
 	}
 }
 
-func (p *waylandPlatform) IsMaximized() bool {
-	w := p.primary
+func (w *waylandWindow) isMaximized() bool {
 	w.eventMu.Lock()
 	defer w.eventMu.Unlock()
 	return w.maximized
 }
 
-// SetFullscreen enters or exits fullscreen mode via xdg_toplevel.
+// setFullscreen enters or exits fullscreen mode via xdg_toplevel.
 // set_fullscreen (opcode 11, output=NULL) / unset_fullscreen (opcode 12).
-func (p *waylandPlatform) SetFullscreen(fullscreen bool) {
-	w := p.primary
-	w.eventMu.Lock()
-	current := w.fullscreen
-	w.eventMu.Unlock()
-
-	if fullscreen == current {
+func (p *waylandPlatform) setFullscreen(w *waylandWindow, fullscreen bool) {
+	if fullscreen == w.isFullscreen() {
 		return
 	}
 
-	if p.libwl != nil && p.libwl.Toplevel() != 0 {
+	if libwl := p.handleOf(w); libwl != nil && libwl.Toplevel() != 0 {
 		if fullscreen {
-			p.libwl.SetFullscreen()
+			libwl.SetFullscreen()
 		} else {
-			p.libwl.MarshalVoidOnToplevel(12) // unset_fullscreen = opcode 12
+			libwl.MarshalVoidOnToplevel(12) // unset_fullscreen = opcode 12
 		}
 	}
 
@@ -3573,32 +3768,215 @@ func (p *waylandPlatform) SetFullscreen(fullscreen bool) {
 	w.eventMu.Unlock()
 }
 
-// IsFullscreen returns true if the window is in fullscreen mode.
-func (p *waylandPlatform) IsFullscreen() bool {
-	w := p.primary
+// isFullscreen returns true if the window is in fullscreen mode.
+func (w *waylandWindow) isFullscreen() bool {
 	w.eventMu.Lock()
 	defer w.eventMu.Unlock()
 	return w.fullscreen
 }
 
-func (p *waylandPlatform) CloseWindow() {
-	w := p.primary
+// closeWindow asks for window w to close, as its close button does.
+func (p *waylandPlatform) closeWindow(w *waylandWindow) {
 	w.eventMu.Lock()
 	w.shouldClose = true
 	w.eventMu.Unlock()
-	w.queueEvent(Event{Type: EventClose, WindowID: p.primaryWindowID})
+	w.queueEvent(Event{Type: EventClose})
+}
+
+// requestClose is a close the compositor or the decorations asked for:
+// closeWindow, and a wakeup so the main loop sees it.
+func (p *waylandPlatform) requestClose(w *waylandWindow) {
+	p.closeWindow(w)
+	p.WakeUp() // unblock WaitEvents so main loop sees shouldClose
 }
 
 func (p *waylandPlatform) SetAppName(name string) {}
 
-// findWaylandWindowBySurface maps a wl_surface* proxy to the waylandWindow
-// that owns it. For DnD, the enter event carries the target surface. Returns
-// nil if no match is found.
-func (p *waylandPlatform) findWaylandWindowBySurface(surface uintptr) *waylandWindow {
-	if p.libwl != nil && p.libwl.Surface() == surface {
-		return p.primary
+// handleOf answers the LibwaylandHandle of window w's surface: the
+// connection's for the first window, w's own for a later one (nil while it
+// waits for its first configure).
+func (p *waylandPlatform) handleOf(w *waylandWindow) *wayland.LibwaylandHandle {
+	if w != nil && w != p.primary {
+		return w.libwl
 	}
-	return nil
+	return p.libwl
+}
+
+// addWindow routes the input for surface to window w.
+func (p *waylandPlatform) addWindow(surface uintptr, w *waylandWindow) {
+	if surface == 0 {
+		return
+	}
+	p.winMu.Lock()
+	defer p.winMu.Unlock()
+	if p.windows == nil {
+		p.windows = make(map[uintptr]*waylandWindow)
+	}
+	p.windows[surface] = w
+}
+
+// findWaylandWindowBySurface maps a wl_surface* proxy to the waylandWindow
+// that owns it: input enter events and DnD enter carry the target surface.
+// Returns nil if no match is found.
+func (p *waylandPlatform) findWaylandWindowBySurface(surface uintptr) *waylandWindow {
+	if surface == 0 {
+		return nil
+	}
+	p.winMu.Lock()
+	defer p.winMu.Unlock()
+	return p.windows[surface]
+}
+
+// pointerWindow answers the window the pointer is over, nil if none.
+func (p *waylandPlatform) pointerWindow() *waylandWindow {
+	p.winMu.Lock()
+	defer p.winMu.Unlock()
+	return p.pointerFocus
+}
+
+// takeDragWindow answers the window a drag entered, the first one if none;
+// end forgets it, for the drop and the leave.
+func (p *waylandPlatform) takeDragWindow(end bool) *waylandWindow {
+	p.winMu.Lock()
+	defer p.winMu.Unlock()
+	w := p.dragWindow
+	if end {
+		p.dragWindow = nil
+	}
+	if w == nil {
+		w = p.primary
+	}
+	return w
+}
+
+// allWindows answers the open windows: the first one, then the others.
+func (p *waylandPlatform) allWindows() []*waylandWindow {
+	p.winMu.Lock()
+	defer p.winMu.Unlock()
+	all := make([]*waylandWindow, 0, 1+len(p.windows))
+	if p.primary != nil {
+		all = append(all, p.primary)
+	}
+	for _, w := range p.windows {
+		if w != p.primary {
+			all = append(all, w)
+		}
+	}
+	return all
+}
+
+// createSecondaryWindow opens another xdg_toplevel on the connection. It
+// shares the seat: its keyboard state is the first window's (seat), and its
+// events go to the same queue, stamped with its own WindowID.
+func (p *waylandPlatform) createSecondaryWindow(config Config) (PlatformWindow, error) {
+	if config.LayerShell != nil || p.libwl.IsLayerShell() {
+		return nil, errWaylandLayerShellWindow
+	}
+	id := NewWindowID()
+	w := &waylandWindow{
+		winID:           id,
+		seat:            p.primary,
+		events:          p.primary.events,
+		startTime:       p.primary.startTime,
+		width:           config.Width,
+		height:          config.Height,
+		frameless:       config.Frameless,
+		repeatFd:        -1, // key repeat runs on the seat window
+		currentCursor:   -1,
+		requestedCursor: 0,
+	}
+	opts := wayland.ToplevelOptions{
+		Title:      config.Title,
+		AppID:      AppIDOrDefault(config.AppID),
+		Fullscreen: config.Fullscreen,
+		Callbacks:  p.toplevelCallbacks(w),
+	}
+	if !config.Resizable {
+		opts.MinWidth, opts.MinHeight = int32(config.Width), int32(config.Height)
+		opts.MaxWidth, opts.MaxHeight = int32(config.Width), int32(config.Height)
+	} else {
+		opts.MinWidth, opts.MinHeight = int32(config.MinWidth), int32(config.MinHeight)
+		opts.MaxWidth, opts.MaxHeight = int32(config.MaxWidth), int32(config.MaxHeight)
+	}
+
+	libwl, err := p.libwl.NewToplevel(opts)
+	if err != nil {
+		return nil, fmt.Errorf("wayland: open window: %w", err)
+	}
+	w.libwl = libwl
+	w.configured = libwl.InitialConfigureReceived()
+	p.addWindow(libwl.Surface(), w)
+
+	// Client-side decorations when the compositor draws none, as for the
+	// first window.
+	const decorModeServerSide = 2
+	if !config.Frameless && libwl.DecorationMode() != decorModeServerSide {
+		if err := p.initCSD(w, config); err != nil {
+			logger().Warn("CSD initialization failed, running without decorations", "err", err)
+		}
+	}
+	logger().Info("wayland: window opened", "window", id, "surface", fmt.Sprintf("%#x", libwl.Surface()))
+	return &waylandPlatformWindow{platform: p, id: id, win: w}, nil
+}
+
+// destroyWindow destroys window w and keeps the connection and the other
+// windows: input stops going to it, and its surface goes. The first window's
+// surface is the connection's handle's; the connection stays until Destroy.
+func (p *waylandPlatform) destroyWindow(w *waylandWindow) {
+	if w == nil {
+		return
+	}
+	p.winMu.Lock()
+	if p.pointerFocus == w {
+		p.pointerFocus = nil
+	}
+	keyboardLost := p.keyboardFocus == w
+	if keyboardLost {
+		p.keyboardFocus = nil
+	}
+	for id, tw := range p.touchWindows {
+		if tw == w {
+			delete(p.touchWindows, id)
+		}
+	}
+	if p.dragWindow == w {
+		p.dragWindow = nil
+	}
+	constrained := p.constrained == w
+	if constrained {
+		p.constrained = nil
+	}
+	for surface, sw := range p.windows {
+		if sw == w {
+			delete(p.windows, surface)
+		}
+	}
+	p.winMu.Unlock()
+
+	if keyboardLost {
+		seat := w.keyboard()
+		seat.pointerMu.Lock()
+		seat.keyboardFocused = false
+		seat.keyTarget = 0
+		seat.pointerMu.Unlock()
+		seat.cancelAllKeyRepeat()
+	}
+	if constrained {
+		p.mu.Lock()
+		p.releasePointerConstraints()
+		p.mu.Unlock()
+	}
+
+	if w == p.primary {
+		if p.libwl != nil {
+			p.libwl.DestroyWindow()
+		}
+		return
+	}
+	if w.libwl != nil {
+		w.libwl.Close()
+		w.libwl = nil
+	}
 }
 
 func (p *x11Platform) ShowOpenFileDialog(opts FileDialogOptions) ([]string, error) {

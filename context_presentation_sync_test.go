@@ -369,3 +369,17 @@ func BenchmarkPresentationSyncSteadyState(b *testing.B) {
 		syncFrameForPresent(target)
 	}
 }
+
+func TestSwapchainPacingRespectsExplicitSync(t *testing.T) {
+	win := &countingPresentationWindow{prepareOK: true}
+	ws := &RenderTarget{platWindow: win, swapchainPacing: true}
+	syncFrameForPresent(ws)
+	if len(win.prepareCalls) != 0 {
+		t.Fatal("double pacing")
+	}
+	ws.presentationSyncRequested = true
+	attempt := syncFrameForPresent(ws)
+	if !attempt.consumedRequest || !attempt.cancelable || len(win.prepareCalls) != 1 || !win.prepareCalls[0] {
+		t.Fatal("explicit callback was lost")
+	}
+}

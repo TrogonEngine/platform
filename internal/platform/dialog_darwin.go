@@ -1,4 +1,4 @@
-//go:build darwin
+//go:build darwin && !ios
 
 package platform
 
@@ -100,7 +100,7 @@ func applyDialogCommon(panel darwin.ID, opts FileDialogOptions) {
 }
 
 // darwinBuildContentTypesArray builds an NSMutableArray<UTType> for setAllowedContentTypes:.
-// UTType is guaranteed available on the project's minimum macOS (12, go.mod: go 1.25).
+// UTType is guaranteed available on the project's minimum macOS (12).
 func darwinBuildContentTypesArray(filters []FileTypeFilter) darwin.ID {
 	utTypeClass := darwin.GetClass("UTType")
 	if utTypeClass == 0 {
@@ -142,14 +142,14 @@ func darwinBuildContentTypesArray(filters []FileTypeFilter) darwin.ID {
 // darwinNSStringToGo converts an ObjC NSString to a Go string.
 func darwinNSStringToGo(nsstr darwin.ID) string {
 	utf8Ptr := darwin.NSStringUTF8Ptr(nsstr)
-	if utf8Ptr == 0 {
+	if utf8Ptr == nil {
 		return ""
 	}
 	length := darwin.NSStringLength(nsstr)
 	if length == 0 {
 		return ""
 	}
-	data := unsafe.Slice((*byte)(unsafe.Pointer(utf8Ptr)), length*4) //nolint:govet // ObjC UTF8String pointer, bounded by NSString length
+	data := unsafe.Slice((*byte)(utf8Ptr), length*4)
 	end := 0
 	for end < len(data) && data[end] != 0 {
 		end++

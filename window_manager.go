@@ -49,6 +49,9 @@ type Window struct {
 	onPointer    func(gpucontext.PointerEvent)
 	onScroll     func(gpucontext.ScrollEvent)
 	visible      bool
+
+	// frameContext is reused by BeginFrame, so a frame allocates no Context.
+	frameContext Context
 }
 
 // ID returns the unique identifier for this window.
@@ -77,7 +80,11 @@ func (w *Window) SetOnResize(fn func(int, int)) {
 func (w *Window) SetOnClose(fn func() bool) {
 	w.onClose = fn
 	if closer, ok := w.platWindow.(PlatformWindowCloser); ok {
-		closer.SetOnClose(fn)
+		if fn == nil {
+			closer.SetOnClose(nil)
+		} else {
+			closer.SetOnClose(w.safeOnClose)
+		}
 	}
 }
 
@@ -349,8 +356,8 @@ func (wm *WindowManager) getByPlatformID(pid platform.WindowID) *Window {
 //
 // The primary window (created by Run) is always available via PrimaryWindow().
 //
-// Wayland opens one window: there NewWindow returns an error and opens
-// nothing while the primary window is open.
+// On Wayland every window is an xdg_toplevel on the primary window's
+// connection and shares its seat; a layer-shell app opens no second window.
 func (a *App) NewWindow(config Config) (*Window, error) {
 	if a.manager == nil || a.renderer == nil {
 		return nil, fmt.Errorf("%w: NewWindow called before Run()", ErrNotInitialized)
@@ -369,7 +376,7 @@ func (a *App) NewWindow(config Config) (*Window, error) {
 	var surfaceErr error
 	if err := a.renderLoop.RunOnRenderThreadVoid(func() {
 		displayHandle, windowHandle := platWindow.GetHandle()
-		surface, surfaceErr = a.renderer.instance.CreateSurface(displayHandle, windowHandle)
+		surface, surfaceErr = newSurfaceFromHandles(a.renderer.instance, displayHandle, windowHandle)
 	}); err != nil {
 		surfaceErr = err
 	}
@@ -434,8 +441,9 @@ func (a *App) NewWindow(config Config) (*Window, error) {
 
 	// Install live-resize hook for macOS so this window re-renders during drag.
 	// Without it, AppKit stretches the last frame to fill the new window size.
-	// Mirrors the primary window hook in registerPrimaryWindow.
-	if lr, ok := platWindow.(platform.LiveResizeRenderer); ok {
+	// Mirrors the primary window hook Run installs. A HostLoop installs none,
+	// so nothing draws inside its PumpEvents.
+	if lr, ok := platWindow.(platform.LiveResizeRenderer); ok && a.loopOwner != loopOwnerHostLoop {
 		capturedW := w
 		capturedWS := ws
 		lr.SetLiveResizeHook(func() {
