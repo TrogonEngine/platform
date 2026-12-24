@@ -430,6 +430,7 @@ func TestDarwinSelectorsRegistered(t *testing.T) {
 		"contentView",
 		"makeKeyAndOrderFront:",
 		"orderOut:",
+		"orderFront:",
 		"close",
 		"miniaturize:",
 		"deminiaturize:",

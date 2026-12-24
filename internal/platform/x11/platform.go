@@ -37,6 +37,7 @@ type Config struct {
 	MaxWidth    int // 0 = no maximum constraint
 	MaxHeight   int // 0 = no maximum constraint
 	Icon        image.Image
+	NoFocus     bool // the window manager does not focus the window when it is mapped
 }
 
 // EventType represents the type of platform event.
@@ -581,6 +582,11 @@ func (p *Platform) applyWindowProperties(conn *Connection, window ResourceID, at
 	}
 	p.sizeLimits = [4]int{config.MinWidth, config.MinHeight, config.MaxWidth, config.MaxHeight}
 	p.applySizeHints(window)
+	if config.NoFocus {
+		if err := conn.SetNoUserTime(window); err != nil {
+			logger().Warn("x11: the window may take the focus", "err", err)
+		}
+	}
 	// Fullscreen at startup: a window that is not mapped yet takes
 	// _NET_WM_STATE as a property, not a client message (EWMH).
 	if config.Fullscreen && atoms.NetWMState != AtomNone && atoms.NetWMStateFullscreen != AtomNone {

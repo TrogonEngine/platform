@@ -584,6 +584,7 @@ type win32Window struct {
 	platform *windowsPlatform // back-reference for process-level operations (cursor, clipboard, etc.)
 
 	hwnd        windows.HWND
+	noFocus     bool // Show leaves the keyboard focus where it is
 	width       int
 	height      int
 	shouldClose bool
@@ -1045,6 +1046,7 @@ func (p *windowsPlatform) createWindowWin32(config Config) (*win32Window, error)
 		maxWidth:  config.MaxWidth,
 		maxHeight: config.MaxHeight,
 		frameless: config.Frameless,
+		noFocus:   config.NoFocus,
 		startTime: time.Now(),
 	}
 	w.cursor.Store(p.cursor)
@@ -1366,9 +1368,11 @@ func (w *win32Window) Close() {
 
 func (w *win32Window) Show() {
 	procShowWindow.Call(uintptr(w.hwnd), swShowNA)
-	procBringWindowToTop.Call(uintptr(w.hwnd))
-	procSetForegroundWindow.Call(uintptr(w.hwnd))
-	procSetFocusW.Call(uintptr(w.hwnd))
+	if !w.noFocus {
+		procBringWindowToTop.Call(uintptr(w.hwnd))
+		procSetForegroundWindow.Call(uintptr(w.hwnd))
+		procSetFocusW.Call(uintptr(w.hwnd))
+	}
 	procUpdateWindow.Call(uintptr(w.hwnd))
 }
 

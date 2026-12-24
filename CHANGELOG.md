@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`Config.NoFocus`.** Shows a window without taking the keyboard focus from the program that has it: on Windows, on
+  macOS, and on X11 where the window manager follows `_NET_WM_USER_TIME`. Wayland leaves the focus to the compositor.
 - **Android backend (arm64, API 29+), first increment.** A NativeActivity app: the library exports
   `ANativeActivity_onCreate` and starts `main`; the NDK is reached through goffi. The renderer draws on the
   `ANativeWindow` through `VK_KHR_android_surface`. Multi-touch, mouse, stylus and keys arrive as the usual pointer,

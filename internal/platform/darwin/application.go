@@ -45,12 +45,13 @@ func GetApplication() *Application {
 // Init initializes the NSApplication.
 // This must be called before creating windows or processing events.
 func (a *Application) Init() error {
-	return a.InitWithBackground(false)
+	return a.InitWith(false, true)
 }
 
-// InitWithBackground initializes AppKit and skips foreground activation
-// when background is true. The policy applies when AppKit is first initialized.
-func (a *Application) InitWithBackground(background bool) error {
+// InitWith initializes AppKit. A background app has no place in the Dock, and
+// activate brings the app to the front. Both apply when AppKit is first
+// initialized.
+func (a *Application) InitWith(background, activate bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
@@ -94,7 +95,7 @@ func (a *Application) InitWithBackground(background bool) error {
 	a.nsApp.Send(selectors.finishLaunching)
 
 	// Activate the application
-	if !background {
+	if activate {
 		a.nsApp.SendBool(selectors.activateIgnoringOtherApps, true)
 	}
 

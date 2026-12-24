@@ -22,6 +22,7 @@ const (
 	AtomNameNetWMWindowType         = "_NET_WM_WINDOW_TYPE"
 	AtomNameNetWMWindowTypeNormal   = "_NET_WM_WINDOW_TYPE_NORMAL"
 	AtomNameNetWMPID                = "_NET_WM_PID"
+	AtomNameNetWMUserTime           = "_NET_WM_USER_TIME"
 	AtomNameNetWMIcon               = "_NET_WM_ICON"
 	AtomNameNetFrameExtents         = "_NET_FRAME_EXTENTS"
 	AtomNameNetWMMoveresize         = "_NET_WM_MOVERESIZE"

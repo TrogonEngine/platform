@@ -900,6 +900,9 @@ func (a *App) initPlatform() (platform.PlatformWindow, error) {
 	if background, ok := a.manager.(interface{ SetBackground(bool) }); ok {
 		background.SetBackground(a.startsHidden())
 	}
+	if unfocused, ok := a.manager.(interface{ SetNoFocus(bool) }); ok {
+		unfocused.SetNoFocus(a.config.NoFocus)
+	}
 	if err := a.manager.Init(); err != nil {
 		return nil, err
 	}

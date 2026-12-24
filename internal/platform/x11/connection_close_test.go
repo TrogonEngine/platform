@@ -124,3 +124,24 @@ func TestChangePropertySplitsDataLargerThanOneRequest(t *testing.T) {
 		t.Error("chunks do not reassemble the property data")
 	}
 }
+
+// A window manager does not focus a new window whose user time is zero.
+func TestSetNoUserTime(t *testing.T) {
+	c, server := newPipeConnection(t)
+	c.setup = &SetupInfo{MaxRequestLength: 64}
+	c.atomCache = map[string]Atom{AtomNameNetWMUserTime: 77}
+	got := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(server)
+		got <- b
+	}()
+	if err := c.SetNoUserTime(9); err != nil {
+		t.Fatal(err)
+	}
+	c.conn.Close()
+	b := <-got
+	if len(b) != 28 || b[0] != OpcodeChangeProperty || binary.LittleEndian.Uint32(b[4:]) != 9 ||
+		binary.LittleEndian.Uint32(b[8:]) != 77 || binary.LittleEndian.Uint32(b[20:]) != 1 || binary.LittleEndian.Uint32(b[24:]) != 0 {
+		t.Fatalf("request % x", b)
+	}
+}

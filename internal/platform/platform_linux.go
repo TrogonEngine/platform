@@ -316,6 +316,7 @@ func (p *x11Platform) CreateWindow(config Config) (PlatformWindow, error) {
 		MaxWidth:    config.MaxWidth,
 		MaxHeight:   config.MaxHeight,
 		Icon:        config.Icon,
+		NoFocus:     config.NoFocus,
 	}
 
 	if p.primaryWindowID != 0 {

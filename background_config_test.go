@@ -32,12 +32,34 @@ func TestStartHiddenSetsPolicyBeforeInitOnMacOS(t *testing.T) {
 	}
 }
 
+// The platform gets NoFocus before Init, and for each window.
+func TestNoFocusReachesThePlatform(t *testing.T) {
+	for _, noFocus := range []bool{false, true} {
+		manager := &backgroundStartupManager{}
+		original := newPlatformManagerFn
+		newPlatformManagerFn = func() platform.PlatformManager { return manager }
+		t.Cleanup(func() { newPlatformManagerFn = original })
+		config := DefaultConfig().WithNoFocus(noFocus)
+		app := &App{config: config}
+		if _, err := app.initPlatform(); !errors.Is(err, errStopBackgroundInit) {
+			t.Fatalf("startup did not reach the fake manager: %v", err)
+		}
+		if manager.noFocusAtInit != noFocus || platformWindowConfig(config, GraphicsAPIAuto).NoFocus != noFocus {
+			t.Fatalf("no focus = %t did not reach the platform", noFocus)
+		}
+		newPlatformManagerFn = original
+	}
+}
+
 var errStopBackgroundInit = errors.New("stop before creating the window")
 
 type backgroundStartupManager struct {
 	platform.PlatformManager
 	configured, background, backgroundAtInit bool
+	noFocus, noFocusAtInit                   bool
 }
+
+func (m *backgroundStartupManager) SetNoFocus(noFocus bool) { m.noFocus = noFocus }
 
 func (m *backgroundStartupManager) SetBackground(background bool) {
 	m.configured = true
@@ -46,6 +68,7 @@ func (m *backgroundStartupManager) SetBackground(background bool) {
 
 func (m *backgroundStartupManager) Init() error {
 	m.backgroundAtInit = m.background
+	m.noFocusAtInit = m.noFocus
 	return errStopBackgroundInit
 }
 
