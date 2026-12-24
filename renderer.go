@@ -268,6 +268,8 @@ type RenderTarget struct {
 
 	// generated shows a picture between two frames (framegen.go).
 	generated frameGeneration
+	// What GeneratedPacing returns, in nanoseconds.
+	generatedGap, generatedInterval atomic.Int64
 }
 
 // lockDisplay acquires the platform display lock if the window supports it.

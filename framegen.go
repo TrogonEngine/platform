@@ -72,6 +72,18 @@ func (a *App) SetFrameGenerator(generate FrameGenerator) {
 	a.generator.want.Store(&generate)
 }
 
+// GeneratedPacing returns how the generated pictures of the primary window come
+// out, smoothed: the time from one of them until its frame is presented, and
+// the time between two of them. The motion is even when the first is half the
+// second. Both are zero while there are none. Call it from OnUpdate.
+func (a *App) GeneratedPacing() (gap, interval time.Duration) {
+	if a.renderer == nil || a.renderer.primary == nil {
+		return 0, 0
+	}
+	ws := a.renderer.primary
+	return time.Duration(ws.generatedGap.Load()), time.Duration(ws.generatedInterval.Load())
+}
+
 // applyFrameGenerator runs on the render thread, between frames.
 func (a *App) applyFrameGenerator() {
 	ws, want := a.renderer.primary, a.generator.want.Load()
@@ -82,6 +94,8 @@ func (a *App) applyFrameGenerator() {
 		ws.recoverFromPresentError(err)
 	}
 	ws.generated = frameGeneration{from: want}
+	ws.generatedGap.Store(0)
+	ws.generatedInterval.Store(0)
 	switch {
 	case want == nil:
 		if len(ws.debugOverlays) == 0 {
@@ -202,10 +216,17 @@ func (ws *RenderTarget) presentLater(submission uint64) {
 	ws.generated.pending = done
 	go func() {
 		gpuFinished(ws.renderer, submission)
-		time.Sleep(ws.generated.pace(time.Now()))
+		ready := time.Now()
+		time.Sleep(ws.generated.pace(ready))
 		lockDisplay(ws.platWindow)
 		err := presentSurfaceTextureFn(ws.surface, image, nil)
 		unlockDisplay(ws.platWindow)
+		gap := int64(time.Since(ready))
+		if last := ws.generatedGap.Load(); last != 0 {
+			gap = last + (gap-last)/4
+		}
+		ws.generatedGap.Store(gap)
+		ws.generatedInterval.Store(int64(ws.generated.interval))
 		done <- err
 	}()
 }

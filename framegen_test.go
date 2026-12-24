@@ -66,6 +66,10 @@ func TestGeneratedFrameOrder(t *testing.T) {
 	if got := frame(); !slices.Equal(got, both) {
 		t.Errorf("a generated picture and its frame: %q, want %q", got, both)
 	}
+	frame()
+	if gap, interval := app.GeneratedPacing(); gap <= 0 || interval <= 0 {
+		t.Errorf("pacing of two frames: %v of %v", gap, interval)
+	}
 	picture = nil
 	alone := []string{"events", "update", "draw", "generate", "acquire", "present"}
 	if got := frame(); !slices.Equal(got, alone) {
@@ -86,6 +90,9 @@ func TestGeneratedFrameOrder(t *testing.T) {
 	plain := []string{"events", "update", "draw", "present"}
 	if got := frame(); !slices.Equal(got, plain) || ws.generating() {
 		t.Errorf("without a generator: %q, want %q", got, plain)
+	}
+	if gap, interval := app.GeneratedPacing(); gap != 0 || interval != 0 {
+		t.Errorf("pacing without a generator: %v of %v", gap, interval)
 	}
 }
 
