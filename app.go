@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gogpu/gpucontext"
+	wgpu "github.com/trogonengine/gpu"
 	"github.com/trogonengine/platform/input"
 	"github.com/trogonengine/platform/internal/gamepad"
 	"github.com/trogonengine/platform/internal/platform"
@@ -57,6 +58,7 @@ type App struct {
 	// Multi-thread rendering
 	renderLoop appRenderLoop
 	vsync      atomic.Int32 // a vsyncOverride
+	latency    latencyState
 
 	// User callbacks
 	onDraw             func(*Context)
@@ -723,6 +725,10 @@ func (a *App) runFrame() {
 		a.waitForFrameGate()
 	}
 
+	if continuousRender || invalidated {
+		a.beginLatencyFrame()
+	}
+
 	// Process all pending platform events.
 	// Events may call RequestRedraw() which sets invalidated for next check.
 	a.processEventsMultiThread()
@@ -756,6 +762,8 @@ func (a *App) runFrame() {
 	if a.onUpdate != nil {
 		a.onUpdate(deltaTime)
 	}
+
+	a.endLatencyUpdate()
 
 	// Check if onUpdate triggered RequestRedraw (UI spinner, animation tick).
 	if a.invalidator.Consume() {
@@ -1589,6 +1597,7 @@ func (a *App) renderFrameGPU(frames []windowFrame) {
 
 		// Call per-window draw callback.
 		ctx := newContextForSurface(a.renderer, ws, frame.scale)
+		ws.markLatency(wgpu.LatencyRenderStart)
 		frame.onDraw(ctx)
 
 		// No frame started. Two very different reasons:

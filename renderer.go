@@ -87,6 +87,7 @@ type RenderTarget struct {
 	platWindow platform.PlatformWindow // platform window for PrepareFrame and handle access
 
 	surface *wgpu.Surface
+	latency latencyHost // set while the frames of the window are paced
 	format  gputypes.TextureFormat
 	width   uint32
 	height  uint32
@@ -1187,6 +1188,7 @@ func (r *Renderer) endFrameForSurface(ws *RenderTarget) bool {
 	if err := ws.submitFrameEncoder(r); err != nil {
 		slogger().Error("gogpu: submit frame failed", "err", err)
 	}
+	ws.markLatency(wgpu.LatencyRenderEnd)
 	ws.frameNumber++
 	// Request frame callback BEFORE present (winit pre_present_notify pattern).
 	// Wayland spec: "The frame request will take effect on the next commit."
