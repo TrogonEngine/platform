@@ -119,7 +119,7 @@ func TestApp_FrameGateShut_PacesUpdatesUntilQuit(t *testing.T) {
 		renderLoop:    &mockRenderLoop{},
 		platWindow:    &mockFrameGaterWindow{ready: false},
 		windowManager: newWindowManager(),
-		animations:    &AnimationController{},
+		animations:    AnimationController{},
 		config:        Config{ContinuousRender: true},
 		lastFrame:     time.Now(),
 	}
