@@ -400,17 +400,15 @@ func TestOptionalRayQueryDevice(t *testing.T) {
 	partial.MaxTlasInstanceCount = 0
 	for _, tc := range []struct {
 		name                      string
-		backend                   gputypes.Backend
 		supported                 gputypes.Features
 		limits                    gputypes.Limits
 		wantRay, reject, required bool
 	}{
-		{"enabled", gputypes.BackendVulkan, bc | rays, limits, true, false, false},
-		{"no feature", gputypes.BackendVulkan, bc, limits, false, false, false},
-		{"missing limit", gputypes.BackendVulkan, bc | rays, partial, false, false, false},
-		{"other backend", gputypes.BackendMetal, bc | rays, limits, false, false, false},
-		{"retry", gputypes.BackendVulkan, bc | rays, limits, true, true, false},
-		{"required", gputypes.BackendVulkan, bc | rays, limits, true, true, true},
+		{"enabled", bc | rays, limits, true, false, false},
+		{"no feature", bc, limits, false, false, false},
+		{"missing limit", bc | rays, partial, false, false, false},
+		{"retry", bc | rays, limits, true, true, false},
+		{"required", bc | rays, limits, true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := Renderer{requiredFeatures: timestamp, optionalFeatures: rays | bc}
@@ -418,7 +416,7 @@ func TestOptionalRayQueryDevice(t *testing.T) {
 				r.requiredFeatures |= rays
 			}
 			calls := 0
-			_, err := r.requestDevice(tc.backend, tc.supported|timestamp, tc.limits, func(desc *wgpu.DeviceDescriptor) (*wgpu.Device, error) {
+			_, err := r.requestDevice(tc.supported|timestamp, tc.limits, func(desc *wgpu.DeviceDescriptor) (*wgpu.Device, error) {
 				calls++
 				want := timestamp | bc
 				if tc.wantRay && calls == 1 {

@@ -557,15 +557,15 @@ func (r *Renderer) deviceDescriptor(supported gputypes.Features) *wgpu.DeviceDes
 	return &wgpu.DeviceDescriptor{RequiredFeatures: features}
 }
 
-// A Vulkan driver can advertise ray queries but lack usable acceleration
+// A driver can advertise ray queries but lack usable acceleration
 // structure limits, or reject the extension chain at device creation.
 // Only downgrade optional requests, preserving all other features.
-func (r *Renderer) requestDevice(backend gputypes.Backend, supported gputypes.Features, limits gputypes.Limits,
+func (r *Renderer) requestDevice(supported gputypes.Features, limits gputypes.Limits,
 	request func(*wgpu.DeviceDescriptor) (*wgpu.Device, error),
 ) (*wgpu.Device, error) {
 	if r.optionalFeatures.Contains(gputypes.FeatureRayQuery) && supported.Contains(gputypes.FeatureRayQuery) &&
 		!r.requiredFeatures.Contains(gputypes.FeatureRayQuery) {
-		if backend == gputypes.BackendVulkan && limits.MaxBlasGeometryCount != 0 &&
+		if limits.MaxBlasGeometryCount != 0 &&
 			limits.MaxBlasPrimitiveCount != 0 && limits.MaxTlasInstanceCount != 0 &&
 			limits.MaxAccelerationStructuresPerShaderStage != 0 {
 			desc := r.deviceDescriptor(supported)
@@ -599,7 +599,7 @@ func (r *Renderer) initAdapterDevice(surfaceHint *wgpu.Surface) error {
 	r.backendName = "Pure Go (" + info.Backend.String() + ")"
 	r.pixelPresent = info.DeviceType == gputypes.DeviceTypeCPU
 
-	r.device, err = r.requestDevice(info.Backend, r.adapter.Features(), r.adapter.Limits(), r.adapter.RequestDevice)
+	r.device, err = r.requestDevice(r.adapter.Features(), r.adapter.Limits(), r.adapter.RequestDevice)
 	if err != nil {
 		supported := r.adapter.Features()
 		return fmt.Errorf("%w: request device with features %s (adapter lacks %s; supports %s): %w", ErrNoGPU,
