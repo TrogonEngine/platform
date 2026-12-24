@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hidden Wayland windows run at real time.** The wait for a frame ends after 60 ms instead of 100, which is within
+  the 66 ms that `onUpdate` gets at most. An app that adds up `deltaTime` ran a third slow while its window was hidden.
 - **X11: wake-ups waited up to 100 ms.** `RequestRedraw` from another goroutine, `Quit` and the frame tick were only
   seen between 100 ms polls of the connection, and secondary windows were polled one after another. Every connection
   now signals the event loop as it reads an event, so one wait covers all windows and the wake-ups.
