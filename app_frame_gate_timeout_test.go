@@ -128,7 +128,8 @@ func TestApp_FrameGateShut_PacesUpdatesUntilQuit(t *testing.T) {
 	updates, sum := 0, 0.0
 	app.onUpdate = func(dt float64) {
 		sum += dt
-		if updates++; updates == 5 {
+		updates++
+		if updates == 5 {
 			app.Quit()
 		}
 	}
