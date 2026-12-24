@@ -80,6 +80,7 @@ func (a *App) beginLatencyFrame() {
 		l.set, l.on = want, host
 		a.onRenderThread(func() {
 			ws.latency = nil
+			_ = ws.joinPresent()
 			switch err := host.SetLatencyMode(want); {
 			case err != nil:
 				slogger().Warn("gogpu: no latency mode", "mode", want, "err", err)

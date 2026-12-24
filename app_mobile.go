@@ -106,6 +106,7 @@ func (a *App) restoreNativeSurface(event *platform.Event) {
 // it, keeping the target's other resources. Render-thread only, between
 // frames.
 func (ws *RenderTarget) releaseSurface() {
+	_ = ws.joinPresent()
 	ws.releaseFrame()
 	ws.frameStarted = false
 	if ws.surface != nil {

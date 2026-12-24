@@ -59,6 +59,7 @@ type App struct {
 	renderLoop appRenderLoop
 	vsync      atomic.Int32 // a vsyncOverride
 	latency    latencyState
+	generator  generatorState
 
 	// User callbacks
 	onDraw             func(*Context)
@@ -1563,6 +1564,7 @@ func (a *App) renderFrameMultiThread() {
 func (a *App) renderFrameGPU(frames []windowFrame) {
 	if a.renderer != nil {
 		a.renderer.setVSync(a.renderer.primary, a.VSync())
+		a.applyFrameGenerator()
 	}
 
 	// Apply pending resize for the primary window (if still alive).

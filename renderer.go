@@ -253,9 +253,9 @@ type RenderTarget struct {
 	// Overlays draw on swapchain (after blit), not on composView.
 	// composView stays clean (content only) automatically.
 
-	// pendingBlitBindGroup holds the blit bind group created in blitComposToSwapchain.
+	// pendingBlitBindGroups hold the blit bind groups created in blitToSwapchain.
 	// Released at next frame boundary (prepareLazyAcquire) after GPU completion.
-	pendingBlitBindGroup *wgpu.BindGroup
+	pendingBlitBindGroups []*wgpu.BindGroup
 
 	// offscreen marks RenderToImage's synthetic target. It draws straight
 	// into the image texture: a composition texture would never be blitted
@@ -265,6 +265,9 @@ type RenderTarget struct {
 	// compositeState holds per-surface persistent bind group state for the MSAA
 	// overlay alpha-composite path (compositor.CompositeState).
 	compositeState compositor.CompositeState
+
+	// generated shows a picture between two frames (framegen.go).
+	generated frameGeneration
 }
 
 // lockDisplay acquires the platform display lock if the window supports it.
@@ -300,6 +303,8 @@ type Renderer struct {
 
 	// Backend metadata
 	backendName string
+
+	lastSubmission uint64 // of submitTracked
 
 	// pixelPresent enables the PresentPixels route for identity frames
 	// (P1-PRESENT-002). Set for CPU adapters at device creation; cleared for
@@ -668,6 +673,7 @@ func (r *Renderer) configureSurface(ws *RenderTarget) error {
 
 // configure configures the wgpu surface with current dimensions and format.
 func (ws *RenderTarget) configure(device *wgpu.Device, adapter *wgpu.Adapter) error {
+	_ = ws.joinPresent() // an outdated surface is configured right here
 	caps := adapter.GetSurfaceCapabilities(ws.surface)
 	presentMode := resolvePresentMode(caps, ws.vsync)
 	alphaMode := resolveAlphaMode(caps, ws.transparent)
@@ -838,6 +844,7 @@ func (ws *RenderTarget) resize(width, height int, device *wgpu.Device, adapter *
 		// Window minimized or invisible -- unconfigure surface to prevent
 		// zero-extent swapchain creation on the next frame (VK-VAL-001).
 		if ws.state == SurfaceConfigured {
+			_ = ws.joinPresent()
 			ws.surface.Unconfigure()
 			ws.state = SurfaceReady
 		}
@@ -950,6 +957,18 @@ func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu
 		}
 	}
 
+	if ws.generating() {
+		return ws.beginGeneratedFrame()
+	}
+	if !ws.acquireImage(platWin, device, adapter) {
+		return false
+	}
+	ws.resetFrameState()
+	return true
+}
+
+// acquireImage makes the next image of the swapchain the current view.
+func (ws *RenderTarget) acquireImage(platWin platform.PlatformWindow, device *wgpu.Device, adapter *wgpu.Adapter) bool {
 	// Acquire the next surface texture via wgpu public API.
 	// On Wayland, vkAcquireNextImageKHR may touch wl_display internally.
 	// Lock display to prevent races with main thread's DispatchDefaultQueue
@@ -973,16 +992,17 @@ func (ws *RenderTarget) beginFrame(platWin platform.PlatformWindow, device *wgpu
 		return false
 	}
 	ws.currentView = view
+	return true
+}
 
-	// Reset frame state for new frame
+// resetFrameState forgets what the last frame drew.
+func (ws *RenderTarget) resetFrameState() {
 	ws.frameCleared = false
 	ws.externalContent = false
 	ws.hasPendingClear = false
 	ws.hasGPUWork = false
 	ws.identityPresent = nil
 	ws.surfaceExposed = false
-
-	return true
 }
 
 // recoverFromAcquireError handles surface texture acquisition failures.
@@ -1089,6 +1109,7 @@ func (ws *RenderTarget) recoverLostSurface() bool {
 		return false
 	}
 	if ws.surface != nil {
+		_ = ws.joinPresent()
 		ws.surface.Release()
 		ws.surface = nil
 	}
@@ -1166,6 +1187,10 @@ func (r *Renderer) endFrameForSurface(ws *RenderTarget) bool {
 		return false
 	}
 
+	if ws.generating() {
+		return r.endGeneratedFrame(ws)
+	}
+
 	// ADR-067: when composition texture is active, content renderers already
 	// handled the clear via their own render passes (LoadOpClear). Don't
 	// flush a pending clear here — it would wipe the rendered content.
@@ -1215,7 +1240,7 @@ func syncFrameForPresent(ws *RenderTarget) presentationSyncAttempt {
 	}
 	force := ws.presentationSyncRequested
 	if syncer, ok := ws.platWindow.(platform.PresentationSyncer); ok {
-		if ws.swapchainPacing && !force {
+		if (ws.swapchainPacing || ws.generating()) && !force {
 			return presentationSyncAttempt{}
 		}
 		prepared := syncer.PrepareFrameSync(force)
@@ -1317,6 +1342,12 @@ func (ws *RenderTarget) present() (reconfigured, presented bool) {
 	if err == nil {
 		return false, true
 	}
+	return ws.recoverFromPresentError(err), false
+}
+
+// recoverFromPresentError returns whether the surface was outdated and is
+// configured again.
+func (ws *RenderTarget) recoverFromPresentError(err error) bool {
 	// Mirror recoverFromAcquireError: outdated is expected (resize/DPI/monitor),
 	// not an error — reconfigure and signal the caller to re-render.
 	if errors.Is(err, wgpu.ErrSurfaceOutdated) {
@@ -1324,20 +1355,20 @@ func (ws *RenderTarget) present() (reconfigured, presented bool) {
 		if ws.width > 0 && ws.height > 0 {
 			if cfgErr := configureRenderTargetFn(ws, ws.renderer.device, ws.renderer.adapter); cfgErr != nil {
 				ws.reconfigureFailed(cfgErr)
-				return false, false
+				return false
 			}
-			return true, false
+			return true
 		}
-		return false, false
+		return false
 	}
 	if errors.Is(err, wgpu.ErrSurfaceLost) {
 		slogger().Error("gogpu: surface lost on present", "err", err)
 		ws.state = SurfaceLost
 		ws.noteSurfaceLost(err)
-		return false, false
+		return false
 	}
 	slogger().Error("PRESENT ERROR", "err", err)
-	return false, false
+	return false
 }
 
 // presentDamage is the damage to present: the union of the damage sources,
@@ -1377,10 +1408,7 @@ func (ws *RenderTarget) prepareLazyAcquire() {
 	ws.acquireFailed = false
 	ws.acquireTimedOut = false
 	// Release blit bind group from previous frame (GPU completed by VSync).
-	if ws.pendingBlitBindGroup != nil {
-		ws.pendingBlitBindGroup.Release()
-		ws.pendingBlitBindGroup = nil
-	}
+	ws.releaseBlitBindGroups()
 	ws.compositeState.Release()
 	if ws.renderer != nil {
 		ws.renderer.beginFrameStats()
@@ -1814,12 +1842,12 @@ func (ws *RenderTarget) ensureCompositionTexture() {
 	if ws.renderer == nil || ws.renderer.device == nil {
 		return
 	}
-	if ws.currentView == nil || ws.offscreen {
+	if ws.currentView == nil && !ws.generating() || ws.offscreen {
 		return
 	}
 	// Only create when debug overlays are registered or env vars indicate
 	// they will be. Without overlays, render directly to swapchain (zero overhead).
-	if len(ws.debugOverlays) == 0 && !ws.hasRegisteredOverlayEnv() {
+	if len(ws.debugOverlays) == 0 && !ws.hasRegisteredOverlayEnv() && !ws.generating() {
 		return
 	}
 
@@ -1856,6 +1884,14 @@ func (ws *RenderTarget) ensureCompositionTexture() {
 	ws.composView = view
 	ws.composW = ws.width
 	ws.composH = ws.height
+}
+
+func (ws *RenderTarget) releaseBlitBindGroups() {
+	for i, group := range ws.pendingBlitBindGroups {
+		group.Release()
+		ws.pendingBlitBindGroups[i] = nil
+	}
+	ws.pendingBlitBindGroups = ws.pendingBlitBindGroups[:0]
 }
 
 // releaseCompositionTexture frees the intermediate composition texture.
@@ -1897,7 +1933,12 @@ func (r *Renderer) initBlitPipeline() error {
 // the shared texQuadPipeline) to avoid bind group lifetime conflicts with
 // gg's render session. See ADR-067.
 func (r *Renderer) blitComposToSwapchain(ws *RenderTarget) {
-	if ws.composView == nil || ws.currentView == nil {
+	r.blitToSwapchain(ws, ws.composView)
+}
+
+// blitToSwapchain records a copy of picture, which has the size of the surface.
+func (r *Renderer) blitToSwapchain(ws *RenderTarget, picture *wgpu.TextureView) {
+	if picture == nil || ws.currentView == nil {
 		return
 	}
 	if err := ws.endTexturedQuadPass(); err != nil {
@@ -1921,12 +1962,12 @@ func (r *Renderer) blitComposToSwapchain(ws *RenderTarget) {
 	// Release() here. The encoder is submitted in submitFrameEncoder AFTER
 	// this function returns. Track for release at next frame boundary
 	// (BeginFrame), where VSync guarantees GPU completion.
-	texBindGrp, err := r.blitPipeline.BlitToSwapchain(encoder, ws.currentView, ws.composView, ws.width, ws.height)
+	texBindGrp, err := r.blitPipeline.BlitToSwapchain(encoder, ws.currentView, picture, ws.width, ws.height)
 	if err != nil {
 		slogger().Error("gogpu: blit to swapchain failed", "err", err)
 		return
 	}
-	ws.pendingBlitBindGroup = texBindGrp
+	ws.pendingBlitBindGroups = append(ws.pendingBlitBindGroups, texBindGrp)
 }
 
 // Clear defers a clear command to be applied at the start of the next render pass.
@@ -2039,6 +2080,7 @@ func (r *Renderer) submitTracked(commands *wgpu.CommandBuffer) error {
 		r.recordDeviceLost(herr)
 	}
 	r.tracker.track(subIdx, commands)
+	r.lastSubmission = subIdx
 	return nil
 }
 
@@ -2864,6 +2906,7 @@ func (ws *RenderTarget) destroyDebugOverlays() {
 
 // destroy releases all resources owned by this window surface.
 func (ws *RenderTarget) destroy() {
+	_ = ws.joinPresent()
 	ws.discardFrameEncoder()
 	ws.destroyDebugOverlays()
 	ws.releaseTexQuadUniformChunks()
@@ -2872,10 +2915,7 @@ func (ws *RenderTarget) destroy() {
 		ws.identityStaging = nil
 	}
 	ws.releaseCompositionTexture()
-	if ws.pendingBlitBindGroup != nil {
-		ws.pendingBlitBindGroup.Release()
-		ws.pendingBlitBindGroup = nil
-	}
+	ws.releaseBlitBindGroups()
 	ws.compositeState.Release()
 	if ws.compositeState.BindGroup != nil {
 		ws.compositeState.BindGroup.Release()

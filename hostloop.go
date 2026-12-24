@@ -137,6 +137,7 @@ func (loop *HostLoop) BeginFrame(window *Window) (*Context, bool) {
 	}
 	ws := window.surface
 	if window == a.primaryWindow {
+		a.applyFrameGenerator()
 		if w, h, ok := a.renderLoop.ConsumePendingResize(); ok {
 			a.renderer.Resize(int(w), int(h))
 		}

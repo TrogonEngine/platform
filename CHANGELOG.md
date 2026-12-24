@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`App.SetLatencyMode`.** Each frame begins when the driver says that the GPU will be ready for it, right before the
   loop reads the events, so a picture answers newer input (NVIDIA Reflex, Vulkan). Ask for `wgpu.FeatureLowLatency` in
   `Config.OptionalFeatures`; `App.LatencyReport` returns the times of each frame. Off by default.
+- **`App.SetFrameGenerator`.** Shows a generated picture between every two frames of the primary window and presents each
+  frame half a frame later, while the next one is already drawn. The generator gets the finished frame, with everything
+  drawn over it. Vulkan only (`App.FrameGenerationSupported`), off by default.
 - **`Config.NoFocus`.** Shows a window without taking the keyboard focus from the program that has it: on Windows, on
   macOS, and on X11 where the window manager follows `_NET_WM_USER_TIME`. Wayland leaves the focus to the compositor.
 - **Android backend (arm64, API 29+), first increment.** A NativeActivity app: the library exports
