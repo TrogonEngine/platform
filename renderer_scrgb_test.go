@@ -45,6 +45,12 @@ func TestHDRSurfaceFormats(t *testing.T) {
 			if got != tc.want || (err != nil) != (tc.want == none) {
 				t.Fatalf("surface format %v, err %v, want %v", got, err, tc.want)
 			}
+			if err == nil {
+				app := &App{renderer: newTestRendererFull(800, 600, got, "vulkan")}
+				if format := app.GPUContextProvider().SurfaceFormat(); format != got {
+					t.Fatalf("GPU context reports %v for selected %v surface", format, got)
+				}
+			}
 		})
 	}
 }

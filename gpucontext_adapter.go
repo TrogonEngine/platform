@@ -217,7 +217,8 @@ var _ gpucontext.PlatformProvider = (*gpuContextAdapter)(nil)
 // gpucontext contract. Unsupported formats are reported as undefined.
 func allowedSurfaceFormat(format gputypes.TextureFormat) gputypes.TextureFormat {
 	switch format {
-	case gputypes.TextureFormatRGBA8Unorm, gputypes.TextureFormatBGRA8Unorm, gputypes.TextureFormatRGBA16Float:
+	case gputypes.TextureFormatRGBA8Unorm, gputypes.TextureFormatBGRA8Unorm,
+		gputypes.TextureFormatRGBA16Float, gputypes.TextureFormatRGB10A2Unorm:
 		return format
 	default:
 		return gputypes.TextureFormatUndefined
