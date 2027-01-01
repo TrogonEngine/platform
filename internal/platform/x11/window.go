@@ -362,6 +362,16 @@ func (c *Connection) SetWMClass(window ResourceID, instanceName, className strin
 	return c.ChangeProperty(window, AtomWMClass, AtomString, 8, PropModeReplace, data)
 }
 
+// SetNoUserTime sets _NET_WM_USER_TIME to zero, which asks the window manager
+// not to focus the window when it is mapped (EWMH).
+func (c *Connection) SetNoUserTime(window ResourceID) error {
+	atom, err := c.InternAtom(AtomNameNetWMUserTime, false)
+	if err != nil {
+		return err
+	}
+	return c.ChangeProperty(window, atom, AtomCardinal, 32, PropModeReplace, make([]byte, 4))
+}
+
 // SetWMPID sets the _NET_WM_PID property.
 func (c *Connection) SetWMPID(window ResourceID, atoms *StandardAtoms) error {
 	if atoms.NetWMPID == AtomNone {

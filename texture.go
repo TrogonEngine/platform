@@ -61,6 +61,9 @@ type Texture struct {
 	format        gputypes.TextureFormat
 	premultiplied bool // true if pixel data uses premultiplied alpha
 
+	// identityPixels is visitIdentityPixels' buffer, reused across frames.
+	identityPixels []byte
+
 	// Reference to renderer for resource management
 	renderer *Renderer
 
@@ -138,6 +141,7 @@ func (t *Texture) BytesPerPixel() int {
 func (t *Texture) Destroy() {
 	// Stop the GC cleanup -- we are destroying explicitly.
 	t.cleanup.Stop()
+	t.identityPixels = nil
 
 	if t.renderer == nil || t.renderer.device == nil {
 		return

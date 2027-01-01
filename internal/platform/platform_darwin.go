@@ -81,6 +81,7 @@ type darwinWindow struct {
 // Holds process-level state and a primary window for single-window API.
 type darwinPlatform struct {
 	background bool
+	noFocus    bool
 
 	mu  sync.RWMutex
 	app *darwin.Application
@@ -125,13 +126,16 @@ func (p *darwinPlatform) ScaleFactor() float64 {
 // SetBackground configures nonactivating startup before Init.
 func (p *darwinPlatform) SetBackground(background bool) { p.background = background }
 
+// SetNoFocus keeps the app from activating when it starts. Call it before Init.
+func (p *darwinPlatform) SetNoFocus(noFocus bool) { p.noFocus = noFocus }
+
 // Init initializes the macOS platform subsystem (process-level, no window).
 func (p *darwinPlatform) Init() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.app = darwin.GetApplication()
-	if err := p.app.InitWithBackground(p.background); err != nil {
+	if err := p.app.InitWith(p.background, !p.background && !p.noFocus); err != nil {
 		return err
 	}
 
@@ -165,6 +169,7 @@ func (p *darwinPlatform) CreateWindow(config Config) (PlatformWindow, error) {
 		Fullscreen:        config.Fullscreen,
 		Frameless:         config.Frameless,
 		Transparent:       config.Transparent,
+		NoFocus:           config.NoFocus,
 		TabbingMode:       config.TabbingMode,
 		TabbingIdentifier: config.TabbingIdentifier,
 	}

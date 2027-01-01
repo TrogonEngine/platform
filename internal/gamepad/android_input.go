@@ -56,7 +56,7 @@ func (a *Android) Close() {
 func (a *Android) Rumble(id input.GamepadID, _, _ float32, _ time.Duration) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, d := range a.devices {
+	for _, d := range &a.devices {
 		if id != 0 && d.id == id {
 			return ErrNoRumble
 		}
@@ -212,7 +212,7 @@ func (a *Android) update(device int32, join bool, change func(*androidDevice)) b
 			// A stalled app must never accumulate unbounded input or miss a
 			// release. Preserve the latest snapshot for every device.
 			a.queue = a.queue[:0]
-			for _, d := range a.devices {
+			for _, d := range &a.devices {
 				if d.id != 0 {
 					a.queue = append(a.queue, androidReport{d.id, now, d.state})
 				}

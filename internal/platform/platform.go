@@ -47,6 +47,7 @@ type Config struct {
 	MaxWidth             int // 0 = no maximum constraint
 	MaxHeight            int // 0 = no maximum constraint
 	Icon                 image.Image
+	NoFocus              bool // Show leaves the keyboard focus where it is
 
 	// LayerShell, when non-nil, creates a wlr-layer-shell surface (panel,
 	// overlay, wallpaper) instead of an ordinary window. Linux/Wayland only;

@@ -172,7 +172,8 @@ func (w *Window) renders() bool {
 	return w.visible || w.startHidden
 }
 
-// Show makes the window visible and gives it input focus.
+// Show makes the window visible and gives it input focus, without
+// [Config.NoFocus].
 func (w *Window) Show() {
 	if w.platWindow != nil {
 		w.platWindow.Show()
@@ -512,6 +513,7 @@ func platformWindowConfig(config Config, api types.GraphicsAPI) platform.Config 
 		LayerShell:        layerShellFromConfig(config.LayerShell),
 		TabbingMode:       int(config.TabbingMode),
 		TabbingIdentifier: config.TabbingIdentifier,
+		NoFocus:           config.NoFocus,
 	}
 }
 

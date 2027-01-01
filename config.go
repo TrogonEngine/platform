@@ -49,6 +49,16 @@ type Config struct {
 	// no effect.
 	StartHidden bool
 
+	// NoFocus shows the window without giving it the keyboard focus, which
+	// stays with the program that has it, until the user clicks the window.
+	// It is for a window that opens while the user works in another one, such
+	// as a game that its tool starts again after a change. Default is false.
+	//
+	// On X11 it asks the window manager. On macOS the app does not activate
+	// when it starts. Wayland leaves the focus to the compositor, so it has
+	// no effect there, and none in a browser.
+	NoFocus bool
+
 	// Title is the window title.
 	Title string
 
@@ -584,5 +594,12 @@ func (c Config) WithGamepads(enabled bool) Config {
 // shown. See Config.StartHidden for what each platform does.
 func (c Config) WithStartHidden(hidden bool) Config {
 	c.StartHidden = hidden
+	return c
+}
+
+// WithNoFocus sets whether the window leaves the keyboard focus where it is
+// when it is shown. See Config.NoFocus for what each platform does.
+func (c Config) WithNoFocus(noFocus bool) Config {
+	c.NoFocus = noFocus
 	return c
 }

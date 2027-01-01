@@ -926,3 +926,35 @@ func TestRunFrame_OnUpdateSeesEachInputEdgeOnce(t *testing.T) {
 		t.Errorf("JustPressed(KeyA) in onUpdate over two frames: got %v, want [true false]", justPressed)
 	}
 }
+
+// Reading the queue with PollInputEvent must not cost its backing array: the
+// next pump still allocates only each event's box.
+func TestHostLoop_PollInputEventKeepsQueueCapacity(t *testing.T) {
+	events := make([]platform.Event, 20)
+	for i := range events {
+		events[i] = platform.Event{Type: platform.EventPointerMove, Pointer: gpucontext.PointerEvent{X: float64(i)}}
+	}
+	app, loop, manager := startedHostLoop(t, &mockWindow{width: 800, height: 600}, events...)
+	defer loop.Stop()
+
+	skipWhenRaceInstrumented(t)
+	inOrder := true
+	allocations := testing.AllocsPerRun(100, func() {
+		manager.rewind()
+		loop.PumpEvents()
+		for i := range events {
+			event, ok := app.PollInputEvent()
+			pointer, isPointer := event.(gpucontext.PointerEvent)
+			inOrder = inOrder && ok && isPointer && pointer.X == float64(i)
+		}
+		if _, ok := app.PollInputEvent(); ok {
+			inOrder = false
+		}
+	})
+	if !inOrder {
+		t.Error("PollInputEvent did not return each pumped event once, in order")
+	}
+	if allocations != float64(len(events)) {
+		t.Errorf("pump and poll of %d events: %v allocations, want %d", len(events), allocations, len(events))
+	}
+}

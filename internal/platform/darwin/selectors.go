@@ -39,6 +39,7 @@ var selectors struct {
 	contentView                              SEL
 	makeKeyAndOrderFront                     SEL
 	orderOut                                 SEL
+	orderFront                               SEL
 	close                                    SEL
 	miniaturize                              SEL
 	deminiaturize                            SEL
@@ -306,6 +307,7 @@ func initSelectors() {
 		selectors.contentView = RegisterSelector("contentView")
 		selectors.makeKeyAndOrderFront = RegisterSelector("makeKeyAndOrderFront:")
 		selectors.orderOut = RegisterSelector("orderOut:")
+		selectors.orderFront = RegisterSelector("orderFront:")
 		selectors.close = RegisterSelector("close")
 		selectors.miniaturize = RegisterSelector("miniaturize:")
 		selectors.deminiaturize = RegisterSelector("deminiaturize:")

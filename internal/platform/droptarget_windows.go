@@ -259,24 +259,38 @@ func setDropEffect(effect uintptr, value uint32) {
 	}
 }
 
+// dataRequest holds the arguments of IDataObject::GetData.
+type dataRequest struct {
+	format formatETC
+	medium stgMedium
+}
+
 // dataObjectPaths reads the CF_HDROP file list of an IDataObject, nil when it
 // has none.
 func dataObjectPaths(dataObj uintptr) []string {
 	if dataObj == 0 {
 		return nil
 	}
-	format := formatETC{cfFormat: cfHDROP, dwAspect: dvaspectContent, lindex: -1, tymed: tymedHGlobal}
-	var medium stgMedium
+	// GetData may be this program's own, when a file dragged out of a window is
+	// dropped on it. It then runs as a callback, which can move the goroutine's
+	// stack, so its arguments must not live there.
+	mem := newComObject(unsafe.Sizeof(dataRequest{}))
+	if mem == nil {
+		return nil
+	}
+	defer freeComObject(uintptr(mem))
+	req := (*dataRequest)(mem)
+	req.format = formatETC{cfFormat: cfHDROP, dwAspect: dvaspectContent, lindex: -1, tymed: tymedHGlobal}
 	hr, _, _ := syscall.SyscallN(comVtbl(dataObj)[vtblDataObjectGetData], dataObj,
-		uintptr(unsafe.Pointer(&format)), uintptr(unsafe.Pointer(&medium)))
+		uintptr(unsafe.Pointer(&req.format)), uintptr(unsafe.Pointer(&req.medium)))
 	if hr != 0 {
 		return nil
 	}
 	var paths []string
-	if medium.tymed == tymedHGlobal && medium.hGlobal != 0 {
-		paths = dropFilePaths(medium.hGlobal)
+	if req.medium.tymed == tymedHGlobal && req.medium.hGlobal != 0 {
+		paths = dropFilePaths(req.medium.hGlobal)
 	}
-	syscall.SyscallN(procReleaseStgMedium.Addr(), uintptr(unsafe.Pointer(&medium)))
+	syscall.SyscallN(procReleaseStgMedium.Addr(), uintptr(unsafe.Pointer(&req.medium)))
 	return paths
 }
 
