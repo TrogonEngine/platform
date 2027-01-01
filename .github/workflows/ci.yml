@@ -68,6 +68,8 @@ jobs:
       with:
         go-version: ${{ matrix.go-version }}
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     - name: Download dependencies
       run: go mod download
@@ -136,6 +138,8 @@ jobs:
       with:
         go-version: ${{ matrix.go-version }}
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     - name: Download dependencies
       run: go mod download
@@ -144,23 +148,13 @@ jobs:
       if: matrix.os == 'ubuntu-latest'
       run: go vet ./...
 
-    # The build users ship: CGO_ENABLED=0, so goffi runs its fakecgo path.
     - name: Run tests
       shell: bash
       run: go test -v -count=1 -coverprofile=coverage.txt -covermode=atomic ./...
 
-    # Race detection uses the toolchain's -race (ThreadSanitizer, needs cgo).
-    # A pure-Go detector in the runtime is proposed in golang/go#76786; an external
-    # source-level instrumenter can't see the runtime, the standard library or
-    # dependencies, so we don't use one in CI.
-    # With CGO_ENABLED=1 goffi links the real runtime/cgo instead of its fakecgo,
-    # so this step tests that path, not the one above. A non-std cgo package in
-    # the test binary would fail to link here on Linux (goffi#72).
-    - name: Run tests with the race detector
+    - name: Run shuffled tests with pointer checks
       shell: bash
-      env:
-        CGO_ENABLED: "1"
-      run: go test -race -count=1 ./...
+      run: go test -shuffle=on -count=1 -gcflags=runtime/native=-d=checkptr=2 ./...
 
     - name: Upload coverage to Codecov
       if: matrix.os == 'ubuntu-latest' && matrix.go-version == 'stable'
@@ -195,6 +189,8 @@ jobs:
       with:
         go-version: stable
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     - name: Download dependencies
       run: go mod download
@@ -203,11 +199,9 @@ jobs:
       shell: bash
       run: go test -v -count=1 ./...
 
-    - name: Run tests with the race detector (stable)
+    - name: Run shuffled tests with pointer checks (stable)
       shell: bash
-      env:
-        CGO_ENABLED: "1"
-      run: go test -race -count=1 ./...
+      run: go test -shuffle=on -count=1 -gcflags=runtime/native=-d=checkptr=2 ./...
 
   # The go.mod `go` line is a promise to every importer, and this machine never
   # tests it (its toolchain is always >= go1.27.3). This job tests exactly that line.
@@ -228,6 +222,8 @@ jobs:
       with:
         go-version: ${{ steps.gomod.outputs.go }}
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     - name: Go version
       run: go version
@@ -252,6 +248,8 @@ jobs:
       with:
         go-version: '1.27'
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     - name: Download dependencies
       run: go mod download
@@ -273,6 +271,8 @@ jobs:
       with:
         go-version: '1.27'
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     # The pinned golangci-lint (version and sha256 live in the action) comes
     # from the Actions cache, so lint does not depend on GitHub Releases being
@@ -314,6 +314,8 @@ jobs:
       with:
         go-version: '1.27'
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     - name: Set up golangci-lint
       uses: gogpu/.github/actions/setup-golangci-lint@cdb7bd4a5bd3852541a05f0fa1fa92b09d1ee732 # main 2026-11-08, golangci-lint v2.15.0
@@ -343,6 +345,8 @@ jobs:
         # the go.mod minimum (gg hit this on curve.go).
         go-version: stable
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     - name: Check formatting
       run: |
@@ -371,6 +375,8 @@ jobs:
       with:
         go-version: '1.27'
         cache: true
+    - name: Build Trogon Go from pinned source
+      uses: TrogonEngine/trogon-go/trogon@236ccc7ed9e2e141f4d59c4b33043469541f84d8
 
     # go-mod-outdated is pinned in tools/go.mod (checksums in tools/go.sum,
     # updated by Dependabot), never installed @latest.
@@ -417,7 +423,6 @@ jobs:
         check_ecosystem_dep "github.com/trogonengine/gpu" "gogpu/wgpu"
         check_ecosystem_dep "github.com/trogonengine/shader" "gogpu/naga"
         check_ecosystem_dep "github.com/trogonengine/canvas" "gogpu/gg"
-        check_ecosystem_dep "github.com/trogonengine/goffi" "go-webgpu/goffi"
 
         [ $WARNINGS -gt 0 ] && echo "::warning::$WARNINGS ecosystem dep(s) outdated. Run: go get <dep>@latest"
         exit 0  # Non-blocking

@@ -5,7 +5,7 @@ package wayland
 import "unsafe"
 
 // wlArrayContainsUint32 checks if a C wl_array contains the given uint32 value.
-// arrayPtr is a uintptr to a C wl_array struct from a goffi callback.
+// arrayPtr is a uintptr to a C wl_array struct from a Trogon Native callback.
 func wlArrayContainsUint32(arrayPtr uintptr, target uint32) bool {
 	if arrayPtr == 0 {
 		return false
@@ -17,7 +17,7 @@ func wlArrayContainsUint32(arrayPtr uintptr, target uint32) bool {
 	// We use the purego/ebitengine pattern to convert uintptr to unsafe.Pointer:
 	// take address of uintptr, cast to *unsafe.Pointer, dereference.
 	// This avoids go vet "possible misuse of unsafe.Pointer" for C pointers
-	// received from goffi callbacks (non-Go-managed memory).
+	// received from Trogon Native callbacks (non-Go-managed memory).
 	arrayBase := *(*unsafe.Pointer)(unsafe.Pointer(&arrayPtr))
 	sizeField := *(*uint64)(arrayBase)
 	dataField := *(*uintptr)(unsafe.Add(arrayBase, 16))

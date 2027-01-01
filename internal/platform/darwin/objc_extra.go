@@ -8,8 +8,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // Objective-C runtime calls the UIKit backend needs beyond the AppKit
@@ -39,7 +39,7 @@ func initObjcExtra() error {
 			{"objc_getProtocol", &objcExtra.getProtocol},
 			{"class_addProtocol", &objcExtra.addProtocol},
 		} {
-			p, err := ffi.GetSymbol(objcRT.libobjc, sym.name)
+			p, err := native.GetSymbol(objcRT.libobjc, sym.name)
 			if err != nil {
 				objcExtra.err = errors.Join(ErrSymbolNotFound, err)
 				return
@@ -59,11 +59,11 @@ func callPtrs(fn unsafe.Pointer, args ...uintptr) (uintptr, error) {
 		argPtrs[i] = unsafe.Pointer(&args[i])
 	}
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall, types.PointerTypeDescriptor, argTypes); err != nil {
+	if err := native.Prepare(cif, types.DefaultCall, types.PointerTypeDescriptor, argTypes); err != nil {
 		return 0, err
 	}
 	var result uintptr
-	if _, err := ffi.CallFunction(cif, fn, unsafe.Pointer(&result), argPtrs); err != nil {
+	if _, err := native.Call(cif, fn, unsafe.Pointer(&result), argPtrs); err != nil {
 		return 0, err
 	}
 	return result, nil
@@ -109,14 +109,14 @@ func (id ID) SendPtrGetPoint(sel SEL, arg uintptr) NSPoint {
 		return NSPoint{}
 	}
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall, nsPointType, []*types.TypeDescriptor{
+	if err := native.Prepare(cif, types.DefaultCall, nsPointType, []*types.TypeDescriptor{
 		types.PointerTypeDescriptor, types.PointerTypeDescriptor, types.PointerTypeDescriptor,
 	}); err != nil {
 		return NSPoint{}
 	}
 	args := [3]uintptr{uintptr(id), uintptr(sel), arg}
 	var result [2]float64
-	if _, err := ffi.CallFunction(cif, objcMsgSendFn(nsPointType), unsafe.Pointer(&result), []unsafe.Pointer{
+	if _, err := native.Call(cif, objcMsgSendFn(nsPointType), unsafe.Pointer(&result), []unsafe.Pointer{
 		unsafe.Pointer(&args[0]), unsafe.Pointer(&args[1]), unsafe.Pointer(&args[2]),
 	}); err != nil {
 		return NSPoint{}

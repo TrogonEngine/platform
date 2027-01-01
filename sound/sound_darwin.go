@@ -9,8 +9,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 const darwinSoundTink = "Tink"
@@ -94,37 +94,37 @@ func initNSSound() error {
 func loadNSSound() error {
 	var err error
 
-	nsSoundRT.libobjc, err = ffi.LoadLibrary("/usr/lib/libobjc.A.dylib")
+	nsSoundRT.libobjc, err = native.LoadLibrary("/usr/lib/libobjc.A.dylib")
 	if err != nil {
 		return fmt.Errorf("sound: failed to load libobjc: %w", err)
 	}
 
-	nsSoundRT.appKit, err = ffi.LoadLibrary(
+	nsSoundRT.appKit, err = native.LoadLibrary(
 		"/System/Library/Frameworks/AppKit.framework/AppKit")
 	if err != nil {
 		return fmt.Errorf("sound: failed to load AppKit: %w", err)
 	}
 
-	nsSoundRT.objcGetClass, err = ffi.GetSymbol(nsSoundRT.libobjc, "objc_getClass")
+	nsSoundRT.objcGetClass, err = native.GetSymbol(nsSoundRT.libobjc, "objc_getClass")
 	if err != nil {
 		return fmt.Errorf("sound: objc_getClass not found: %w", err)
 	}
 
-	nsSoundRT.objcMsgSend, err = ffi.GetSymbol(nsSoundRT.libobjc, "objc_msgSend")
+	nsSoundRT.objcMsgSend, err = native.GetSymbol(nsSoundRT.libobjc, "objc_msgSend")
 	if err != nil {
 		return fmt.Errorf("sound: objc_msgSend not found: %w", err)
 	}
 
-	nsSoundRT.selRegisterName, err = ffi.GetSymbol(nsSoundRT.libobjc, "sel_registerName")
+	nsSoundRT.selRegisterName, err = native.GetSymbol(nsSoundRT.libobjc, "sel_registerName")
 	if err != nil {
 		return fmt.Errorf("sound: sel_registerName not found: %w", err)
 	}
 
-	nsSoundRT.poolPush, err = ffi.GetSymbol(nsSoundRT.libobjc, "objc_autoreleasePoolPush")
+	nsSoundRT.poolPush, err = native.GetSymbol(nsSoundRT.libobjc, "objc_autoreleasePoolPush")
 	if err != nil {
 		return fmt.Errorf("sound: objc_autoreleasePoolPush not found: %w", err)
 	}
-	nsSoundRT.poolPop, err = ffi.GetSymbol(nsSoundRT.libobjc, "objc_autoreleasePoolPop")
+	nsSoundRT.poolPop, err = native.GetSymbol(nsSoundRT.libobjc, "objc_autoreleasePoolPop")
 	if err != nil {
 		return fmt.Errorf("sound: objc_autoreleasePoolPop not found: %w", err)
 	}
@@ -133,7 +133,7 @@ func loadNSSound() error {
 
 	// cif2: 2 args (self, _cmd) -> returns pointer
 	nsSoundRT.cif2 = &types.CallInterface{}
-	err = ffi.PrepareCallInterface(
+	err = native.Prepare(
 		nsSoundRT.cif2,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -148,7 +148,7 @@ func loadNSSound() error {
 
 	// cif3: 3 args (self, _cmd, arg1) -> returns pointer
 	nsSoundRT.cif3 = &types.CallInterface{}
-	err = ffi.PrepareCallInterface(
+	err = native.Prepare(
 		nsSoundRT.cif3,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -163,20 +163,20 @@ func loadNSSound() error {
 	}
 
 	nsSoundRT.cifBool2 = &types.CallInterface{}
-	if err = ffi.PrepareCallInterface(nsSoundRT.cifBool2, types.DefaultCall,
+	if err = native.Prepare(nsSoundRT.cifBool2, types.DefaultCall,
 		types.UInt8TypeDescriptor,
 		[]*types.TypeDescriptor{types.PointerTypeDescriptor, types.PointerTypeDescriptor},
 	); err != nil {
 		return fmt.Errorf("sound: failed to prepare cifBool2: %w", err)
 	}
 	nsSoundRT.cifPush = &types.CallInterface{}
-	if err = ffi.PrepareCallInterface(nsSoundRT.cifPush, types.DefaultCall,
+	if err = native.Prepare(nsSoundRT.cifPush, types.DefaultCall,
 		types.PointerTypeDescriptor, nil,
 	); err != nil {
 		return fmt.Errorf("sound: failed to prepare pool push CIF: %w", err)
 	}
 	nsSoundRT.cifPop = &types.CallInterface{}
-	if err = ffi.PrepareCallInterface(nsSoundRT.cifPop, types.DefaultCall,
+	if err = native.Prepare(nsSoundRT.cifPop, types.DefaultCall,
 		types.VoidTypeDescriptor,
 		[]*types.TypeDescriptor{types.PointerTypeDescriptor},
 	); err != nil {
@@ -213,13 +213,13 @@ func withAutoreleasePool(fn func()) {
 	defer runtime.UnlockOSThread()
 
 	var pool uintptr
-	if _, err := ffi.CallFunction(nsSoundRT.cifPush, nsSoundRT.poolPush,
+	if _, err := native.Call(nsSoundRT.cifPush, nsSoundRT.poolPush,
 		unsafe.Pointer(&pool), nil); err != nil || pool == 0 {
 		fn()
 		return
 	}
 	defer func() {
-		_, _ = ffi.CallFunction(nsSoundRT.cifPop, nsSoundRT.poolPop, nil,
+		_, _ = native.Call(nsSoundRT.cifPop, nsSoundRT.poolPop, nil,
 			[]unsafe.Pointer{unsafe.Pointer(&pool)})
 	}()
 	fn()
@@ -228,7 +228,7 @@ func withAutoreleasePool(fn func()) {
 // darwinSendBool sends a selector that returns BOOL. Caller holds nsSoundRT.mu.
 func darwinSendBool(obj, sel uintptr) bool {
 	var r uint8
-	if _, err := ffi.CallFunction(nsSoundRT.cifBool2, nsSoundRT.objcMsgSend, unsafe.Pointer(&r),
+	if _, err := native.Call(nsSoundRT.cifBool2, nsSoundRT.objcMsgSend, unsafe.Pointer(&r),
 		[]unsafe.Pointer{unsafe.Pointer(&obj), unsafe.Pointer(&sel)}); err != nil {
 		return false
 	}
@@ -237,7 +237,7 @@ func darwinSendBool(obj, sel uintptr) bool {
 
 // darwinRelease sends release. Caller holds nsSoundRT.mu.
 func darwinRelease(obj uintptr) {
-	_, _ = ffi.CallFunction(nsSoundRT.cif2, nsSoundRT.objcMsgSend, nil,
+	_, _ = native.Call(nsSoundRT.cif2, nsSoundRT.objcMsgSend, nil,
 		[]unsafe.Pointer{unsafe.Pointer(&obj), unsafe.Pointer(&nsSoundRT.selRelease)})
 }
 
@@ -247,7 +247,7 @@ func darwinRegisterSel(name string) (uintptr, error) {
 	namePtr := unsafe.Pointer(&nameBytes[0])
 
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(
+	if err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -257,7 +257,7 @@ func darwinRegisterSel(name string) (uintptr, error) {
 	}
 
 	var result uintptr
-	if _, err := ffi.CallFunction(cif, nsSoundRT.selRegisterName, unsafe.Pointer(&result),
+	if _, err := native.Call(cif, nsSoundRT.selRegisterName, unsafe.Pointer(&result),
 		[]unsafe.Pointer{unsafe.Pointer(&namePtr)}); err != nil {
 		return 0, fmt.Errorf("sound: sel_registerName(%q) call failed: %w", name, err)
 	}
@@ -273,7 +273,7 @@ func darwinGetClass(name string) (uintptr, error) {
 	namePtr := unsafe.Pointer(&nameBytes[0])
 
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(
+	if err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -283,7 +283,7 @@ func darwinGetClass(name string) (uintptr, error) {
 	}
 
 	var result uintptr
-	if _, err := ffi.CallFunction(cif, nsSoundRT.objcGetClass, unsafe.Pointer(&result),
+	if _, err := native.Call(cif, nsSoundRT.objcGetClass, unsafe.Pointer(&result),
 		[]unsafe.Pointer{unsafe.Pointer(&namePtr)}); err != nil {
 		return 0, fmt.Errorf("sound: objc_getClass(%q) call failed: %w", name, err)
 	}
@@ -312,7 +312,7 @@ func darwinCreateNSString(s string) (uintptr, error) {
 	defer nsSoundRT.mu.Unlock()
 
 	var result uintptr
-	if _, err := ffi.CallFunction(nsSoundRT.cif3, nsSoundRT.objcMsgSend, unsafe.Pointer(&result),
+	if _, err := native.Call(nsSoundRT.cif3, nsSoundRT.objcMsgSend, unsafe.Pointer(&result),
 		[]unsafe.Pointer{
 			unsafe.Pointer(&cls),
 			unsafe.Pointer(&selUTF8),
@@ -348,7 +348,7 @@ func playNamed(s SystemSound) {
 	// [NSSound soundNamed:name]
 	nsSoundRT.mu.Lock()
 	var soundObj uintptr
-	_, err = ffi.CallFunction(nsSoundRT.cif3, nsSoundRT.objcMsgSend, unsafe.Pointer(&soundObj),
+	_, err = native.Call(nsSoundRT.cif3, nsSoundRT.objcMsgSend, unsafe.Pointer(&soundObj),
 		[]unsafe.Pointer{
 			unsafe.Pointer(&cls),
 			unsafe.Pointer(&nsSoundRT.selSoundNamed),
@@ -362,7 +362,7 @@ func playNamed(s SystemSound) {
 
 	// [sound play]
 	nsSoundRT.mu.Lock()
-	_, _ = ffi.CallFunction(nsSoundRT.cif2, nsSoundRT.objcMsgSend, nil,
+	_, _ = native.Call(nsSoundRT.cif2, nsSoundRT.objcMsgSend, nil,
 		[]unsafe.Pointer{
 			unsafe.Pointer(&soundObj),
 			unsafe.Pointer(&nsSoundRT.selPlay),
@@ -398,7 +398,7 @@ func playFile(path string) error {
 
 	nsSoundRT.mu.Lock()
 	var obj uintptr
-	_, err = ffi.CallFunction(nsSoundRT.cif2, nsSoundRT.objcMsgSend, unsafe.Pointer(&obj),
+	_, err = native.Call(nsSoundRT.cif2, nsSoundRT.objcMsgSend, unsafe.Pointer(&obj),
 		[]unsafe.Pointer{
 			unsafe.Pointer(&cls),
 			unsafe.Pointer(&selAlloc),
@@ -420,7 +420,7 @@ func playFile(path string) error {
 
 	// Prepare a 4-arg CIF for initWithContentsOfFile:byReference:
 	cif4 := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(
+	if err := native.Prepare(
 		cif4,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -438,7 +438,7 @@ func playFile(path string) error {
 
 	nsSoundRT.mu.Lock()
 	var initResult uintptr
-	_, err = ffi.CallFunction(cif4, nsSoundRT.objcMsgSend, unsafe.Pointer(&initResult),
+	_, err = native.Call(cif4, nsSoundRT.objcMsgSend, unsafe.Pointer(&initResult),
 		[]unsafe.Pointer{
 			unsafe.Pointer(&obj),
 			unsafe.Pointer(&selInit),

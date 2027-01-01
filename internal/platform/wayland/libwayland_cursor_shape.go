@@ -289,7 +289,7 @@ func csdHitToWpCursorShape(hit CSDHitResult) uint32 {
 // UpdateCSDCursor updates the CSD pointer cursor shape based on the current
 // hit-test result. Called from updateCSDHitTest when the hit result changes.
 // This is deferred (like repaint) to avoid nested FFI calls from within
-// goffi callbacks.
+// Trogon Native callbacks.
 func (h *LibwaylandHandle) UpdateCSDCursor() {
 	if h.csdCursorShapeDevice == 0 || h.csdSerial == 0 {
 		return

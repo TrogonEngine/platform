@@ -5,8 +5,8 @@ package wayland
 import (
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
 	"golang.org/x/sys/unix"
+	"runtime/native"
 )
 
 // EventConn is one Wayland connection's side of libwayland's multi-threaded
@@ -114,10 +114,10 @@ func (h *LibwaylandHandle) PrepareRead() bool {
 	var prepared int32
 	if h.appQueue != 0 {
 		args := [2]unsafe.Pointer{unsafe.Pointer(&h.display), unsafe.Pointer(&h.appQueue)}
-		_, _ = ffi.CallFunction(&h.cifPrepareReadQ, h.fnPrepareReadQueue, unsafe.Pointer(&prepared), args[:])
+		_, _ = native.Call(&h.cifPrepareReadQ, h.fnPrepareReadQueue, unsafe.Pointer(&prepared), args[:])
 	} else {
 		args := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-		_, _ = ffi.CallFunction(&h.cifPrepareRead, h.fnPrepareRead, unsafe.Pointer(&prepared), args[:])
+		_, _ = native.Call(&h.cifPrepareRead, h.fnPrepareRead, unsafe.Pointer(&prepared), args[:])
 	}
 	return prepared == 0
 }
@@ -139,12 +139,12 @@ func (h *LibwaylandHandle) FlushConn() error {
 func (h *LibwaylandHandle) ReadEvents() {
 	args := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
 	var read int32
-	_, _ = ffi.CallFunction(&h.cifReadEvents, h.fnReadEvents, unsafe.Pointer(&read), args[:])
+	_, _ = native.Call(&h.cifReadEvents, h.fnReadEvents, unsafe.Pointer(&read), args[:])
 }
 
 // CancelRead implements EventConn: wl_display_cancel_read releases the read
 // intent without reading. Same locking rule as ReadEvents.
 func (h *LibwaylandHandle) CancelRead() {
 	args := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-	_, _ = ffi.CallFunction(&h.cifPrepareRead, h.fnCancelRead, nil, args[:])
+	_, _ = native.Call(&h.cifPrepareRead, h.fnCancelRead, nil, args[:])
 }

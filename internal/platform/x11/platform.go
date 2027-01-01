@@ -15,10 +15,10 @@ import (
 	"unsafe"
 
 	"github.com/gogpu/gpucontext"
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
 	"github.com/trogonengine/platform/internal/platform/eventqueue"
 	xkbcommon "github.com/trogonengine/platform/internal/platform/xkb"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // Config holds configuration for creating a platform window.
@@ -104,7 +104,7 @@ type PlatformEvent struct {
 
 // xlibHandle holds the Xlib Display* pointer required for Vulkan surface creation.
 // VK_KHR_xlib_surface expects a real Display* from XOpenDisplay(), not a socket FD.
-// We load libX11 dynamically via goffi (no CGO) and open a parallel Xlib connection.
+// We load libX11 dynamically via Trogon Native (no CGO) and open a parallel Xlib connection.
 // The window ID is shared between our pure Go X11 wire protocol and Xlib because
 // X11 window IDs are server-side resources visible to all connections.
 type xlibHandle struct {
@@ -282,28 +282,28 @@ func NewPlatform() *Platform {
 	}
 }
 
-// openXlibDisplay loads libX11.so.6 via goffi and calls XOpenDisplay to obtain
+// openXlibDisplay loads libX11.so.6 via Trogon Native and calls XOpenDisplay to obtain
 // a real Display* pointer for Vulkan surface creation (VK_KHR_xlib_surface).
 // Returns nil if libX11 is not available (software-only fallback).
 func openXlibDisplay() (*xlibHandle, error) {
-	lib, err := ffi.LoadLibrary("libX11.so.6")
+	lib, err := native.LoadLibrary("libX11.so.6")
 	if err != nil {
 		return nil, fmt.Errorf("x11: failed to load libX11.so.6: %w", err)
 	}
 
-	xOpenDisplay, err := ffi.GetSymbol(lib, "XOpenDisplay")
+	xOpenDisplay, err := native.GetSymbol(lib, "XOpenDisplay")
 	if err != nil {
 		return nil, fmt.Errorf("x11: XOpenDisplay symbol not found: %w", err)
 	}
 
-	xCloseDisplay, err := ffi.GetSymbol(lib, "XCloseDisplay")
+	xCloseDisplay, err := native.GetSymbol(lib, "XCloseDisplay")
 	if err != nil {
 		return nil, fmt.Errorf("x11: XCloseDisplay symbol not found: %w", err)
 	}
 
 	// XOpenDisplay(const char* display_name) -> Display*
 	cifOpen := &types.CallInterface{}
-	err = ffi.PrepareCallInterface(cifOpen, types.DefaultCall, types.PointerTypeDescriptor, []*types.TypeDescriptor{
+	err = native.Prepare(cifOpen, types.DefaultCall, types.PointerTypeDescriptor, []*types.TypeDescriptor{
 		types.PointerTypeDescriptor,
 	})
 	if err != nil {
@@ -312,7 +312,7 @@ func openXlibDisplay() (*xlibHandle, error) {
 
 	// XCloseDisplay(Display*) -> int
 	cifClose := &types.CallInterface{}
-	err = ffi.PrepareCallInterface(cifClose, types.DefaultCall, types.SInt32TypeDescriptor, []*types.TypeDescriptor{
+	err = native.Prepare(cifClose, types.DefaultCall, types.SInt32TypeDescriptor, []*types.TypeDescriptor{
 		types.PointerTypeDescriptor,
 	})
 	if err != nil {
@@ -333,7 +333,7 @@ func openXlibDisplay() (*xlibHandle, error) {
 
 	var display uintptr
 	args := [1]unsafe.Pointer{unsafe.Pointer(&displayArg)}
-	_, _ = ffi.CallFunction(cifOpen, xOpenDisplay, unsafe.Pointer(&display), args[:])
+	_, _ = native.Call(cifOpen, xOpenDisplay, unsafe.Pointer(&display), args[:])
 
 	if display == 0 {
 		return nil, fmt.Errorf("x11: XOpenDisplay(%q) returned NULL", displayEnv)
@@ -356,7 +356,7 @@ func (h *xlibHandle) close() {
 	}
 	var result int
 	args := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-	_, _ = ffi.CallFunction(h.cifClose, h.xCloseDisplay, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(h.cifClose, h.xCloseDisplay, unsafe.Pointer(&result), args[:])
 	h.display = 0
 }
 
@@ -1735,7 +1735,7 @@ func (p *Platform) LogicalSize() (width, height int) {
 
 // GetHandle returns platform-specific handles for Vulkan surface creation.
 // Returns (Display* pointer, X11 Window ID) for use with VK_KHR_xlib_surface.
-// The Display* comes from XOpenDisplay (loaded via goffi), not from our pure Go
+// The Display* comes from XOpenDisplay (loaded via Trogon Native), not from our pure Go
 // X11 wire protocol connection. Window IDs are server-side resources shared
 // across all connections to the same X server.
 func (p *Platform) GetHandle() (display, window uintptr) {

@@ -8,8 +8,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // Errors returned by Objective-C runtime operations.
@@ -124,46 +124,46 @@ func loadRuntime() error {
 	var err error
 
 	// Load libobjc.A.dylib (Objective-C runtime)
-	objcRT.libobjc, err = ffi.LoadLibrary("/usr/lib/libobjc.A.dylib")
+	objcRT.libobjc, err = native.LoadLibrary("/usr/lib/libobjc.A.dylib")
 	if err != nil {
 		return errors.Join(ErrLibraryNotLoaded, err)
 	}
 
 	// Load Foundation framework
-	objcRT.foundation, err = ffi.LoadLibrary(
+	objcRT.foundation, err = native.LoadLibrary(
 		"/System/Library/Frameworks/Foundation.framework/Foundation")
 	if err != nil {
 		return errors.Join(ErrLibraryNotLoaded, err)
 	}
 
 	// Load the UI framework: AppKit on macOS, UIKit on iOS (uiFrameworkPath).
-	objcRT.appKit, err = ffi.LoadLibrary(uiFrameworkPath)
+	objcRT.appKit, err = native.LoadLibrary(uiFrameworkPath)
 	if err != nil {
 		return errors.Join(ErrLibraryNotLoaded, err)
 	}
 
 	// Load QuartzCore framework (for CAMetalLayer)
-	objcRT.quartzCore, err = ffi.LoadLibrary(
+	objcRT.quartzCore, err = native.LoadLibrary(
 		"/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
 	if err != nil {
 		return errors.Join(ErrLibraryNotLoaded, err)
 	}
 
 	// Load CoreFoundation framework
-	objcRT.coreFoundation, err = ffi.LoadLibrary(
+	objcRT.coreFoundation, err = native.LoadLibrary(
 		"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	if err != nil {
 		return errors.Join(ErrLibraryNotLoaded, err)
 	}
 
 	// Resolve objc_getClass
-	objcRT.objcGetClass, err = ffi.GetSymbol(objcRT.libobjc, "objc_getClass")
+	objcRT.objcGetClass, err = native.GetSymbol(objcRT.libobjc, "objc_getClass")
 	if err != nil {
 		return errors.Join(ErrSymbolNotFound, err)
 	}
 
 	// Resolve objc_msgSend
-	objcRT.objcMsgSend, err = ffi.GetSymbol(objcRT.libobjc, "objc_msgSend")
+	objcRT.objcMsgSend, err = native.GetSymbol(objcRT.libobjc, "objc_msgSend")
 	if err != nil {
 		return errors.Join(ErrSymbolNotFound, err)
 	}
@@ -171,13 +171,13 @@ func loadRuntime() error {
 	// objc_msgSendSuper is used by the custom NSTextInputClient bridge to
 	// preserve NSTextView's native marked/selected range state after observing
 	// the same callbacks in Go.
-	objcRT.objcMsgSendSuper, err = ffi.GetSymbol(objcRT.libobjc, "objc_msgSendSuper")
+	objcRT.objcMsgSendSuper, err = native.GetSymbol(objcRT.libobjc, "objc_msgSendSuper")
 	if err != nil {
 		return errors.Join(ErrSymbolNotFound, err)
 	}
 
 	// Resolve objc_msgSend_fpret (for floating point returns)
-	objcRT.objcMsgSendFpret, err = ffi.GetSymbol(objcRT.libobjc, "objc_msgSend_fpret")
+	objcRT.objcMsgSendFpret, err = native.GetSymbol(objcRT.libobjc, "objc_msgSend_fpret")
 	if err != nil {
 		// Some platforms may not have this, fall back to objc_msgSend
 		objcRT.objcMsgSendFpret = objcRT.objcMsgSend
@@ -185,27 +185,27 @@ func loadRuntime() error {
 
 	// Resolve objc_msgSend_stret (for struct returns on x86_64).
 	// On ARM64, this symbol doesn't exist — fall back to objc_msgSend.
-	objcRT.objcMsgSendStret, err = ffi.GetSymbol(objcRT.libobjc, "objc_msgSend_stret")
+	objcRT.objcMsgSendStret, err = native.GetSymbol(objcRT.libobjc, "objc_msgSend_stret")
 	if err != nil {
 		objcRT.objcMsgSendStret = objcRT.objcMsgSend
 	}
 
 	// Resolve sel_registerName
-	objcRT.selRegisterName, err = ffi.GetSymbol(objcRT.libobjc, "sel_registerName")
+	objcRT.selRegisterName, err = native.GetSymbol(objcRT.libobjc, "sel_registerName")
 	if err != nil {
 		return errors.Join(ErrSymbolNotFound, err)
 	}
 
 	// Resolve class registration functions (for custom NSView subclass)
-	objcRT.objcAllocateClassPair, err = ffi.GetSymbol(objcRT.libobjc, "objc_allocateClassPair")
+	objcRT.objcAllocateClassPair, err = native.GetSymbol(objcRT.libobjc, "objc_allocateClassPair")
 	if err != nil {
 		return errors.Join(ErrSymbolNotFound, err)
 	}
-	objcRT.classAddMethod, err = ffi.GetSymbol(objcRT.libobjc, "class_addMethod")
+	objcRT.classAddMethod, err = native.GetSymbol(objcRT.libobjc, "class_addMethod")
 	if err != nil {
 		return errors.Join(ErrSymbolNotFound, err)
 	}
-	objcRT.objcRegisterClassPair, err = ffi.GetSymbol(objcRT.libobjc, "objc_registerClassPair")
+	objcRT.objcRegisterClassPair, err = native.GetSymbol(objcRT.libobjc, "objc_registerClassPair")
 	if err != nil {
 		return errors.Join(ErrSymbolNotFound, err)
 	}
@@ -216,7 +216,7 @@ func loadRuntime() error {
 	objcRT.cifSend5Ptr = &types.CallInterface{}
 
 	// CIF for generic pointer-returning calls (2 args: self, _cmd)
-	err = ffi.PrepareCallInterface(
+	err = native.Prepare(
 		objcRT.cifVoidPtr,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -230,7 +230,7 @@ func loadRuntime() error {
 	}
 
 	// CIF for sel_registerName (1 arg: const char*)
-	err = ffi.PrepareCallInterface(
+	err = native.Prepare(
 		objcRT.cifSelector,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -243,7 +243,7 @@ func loadRuntime() error {
 	}
 
 	// CIF for Send5Ptr (self, _cmd, arg0, arg1, arg2)
-	err = ffi.PrepareCallInterface(
+	err = native.Prepare(
 		objcRT.cifSend5Ptr,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -423,7 +423,7 @@ func (id ID) SendPointer(sel SEL) unsafe.Pointer {
 }
 
 func objcCallLocked(cif *types.CallInterface, fn unsafe.Pointer, rvalue unsafe.Pointer, avalue []unsafe.Pointer) error {
-	_, err := ffi.CallFunction(cif, fn, rvalue, avalue)
+	_, err := native.Call(cif, fn, rvalue, avalue)
 	return err
 }
 
@@ -499,7 +499,7 @@ func msgSend(self ID, sel SEL, args ...uintptr) ID {
 
 	// Prepare CIF
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -521,7 +521,7 @@ func msgSend(self ID, sel SEL, args ...uintptr) ID {
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -581,7 +581,7 @@ func (id ID) Send5Ptr(sel SEL, arg0, arg1, arg2 uintptr) ID {
 	}
 
 	var result uintptr
-	if _, err := ffi.CallFunction(objcRT.cifSend5Ptr, objcRT.objcMsgSend,
+	if _, err := native.Call(objcRT.cifSend5Ptr, objcRT.objcMsgSend,
 		unsafe.Pointer(&result), argPtrs); err != nil {
 		return 0
 	}
@@ -629,7 +629,7 @@ func (id ID) SendDouble(sel SEL, arg float64) ID {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -656,7 +656,7 @@ func (id ID) SendDouble(sel SEL, arg float64) ID {
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -688,7 +688,7 @@ func (id ID) SendDoubleDouble(sel SEL, arg0, arg1 float64) ID {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -718,7 +718,7 @@ func (id ID) SendDoubleDouble(sel SEL, arg0, arg1 float64) ID {
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -751,7 +751,7 @@ func (id ID) SendRect(sel SEL, rect NSRect) ID {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -778,7 +778,7 @@ func (id ID) SendRect(sel SEL, rect NSRect) ID {
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -813,7 +813,7 @@ func (id ID) SendRectPtr(sel SEL, rect NSRect, arg uintptr) ID {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -843,7 +843,7 @@ func (id ID) SendRectPtr(sel SEL, rect NSRect, arg uintptr) ID {
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -877,7 +877,7 @@ func (id ID) SendRectUintPtrPtr(sel SEL, rect NSRect, arg0 uint64, arg1, arg2 ui
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -913,7 +913,7 @@ func (id ID) SendRectUintPtrPtr(sel SEL, rect NSRect, arg0 uint64, arg1, arg2 ui
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -950,7 +950,7 @@ func (id ID) ConvertPointFromView(point NSPoint, fromView ID) NSPoint {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		nsPointType,
@@ -979,11 +979,11 @@ func (id ID) ConvertPointFromView(point NSPoint, fromView ID) NSPoint {
 		unsafe.Pointer(&argBox.fromView),
 	}
 
-	// Result buffer sized to [4]float64 because goffi's handleHFAReturn always
+	// Result buffer sized to [4]float64 because Trogon Native's handleHFAReturn always
 	// casts rvalue to *[4]float64 regardless of the actual element count, and
 	// Go 1.26's checkptr (enabled by -race) rejects a smaller allocation.
 	var result [4]float64
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcMsgSendFn(nsPointType),
 		unsafe.Pointer(&result),
@@ -1018,7 +1018,7 @@ func (id ID) SendRectUintUintBool(sel SEL, rect NSRect, style NSUInteger, backin
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -1058,7 +1058,7 @@ func (id ID) SendRectUintUintBool(sel SEL, rect NSRect, style NSUInteger, backin
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -1090,7 +1090,7 @@ func (id ID) GetRect(sel SEL) NSRect {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		nsRectType,
@@ -1115,7 +1115,7 @@ func (id ID) GetRect(sel SEL) NSRect {
 
 	// Result buffer for the struct
 	var result [4]float64
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcMsgSendFn(nsRectType),
 		unsafe.Pointer(&result),
@@ -1148,7 +1148,7 @@ func (id ID) GetPoint(sel SEL) NSPoint {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		nsSizeType, // NSPoint and NSSize have the same layout (two doubles)
@@ -1171,11 +1171,11 @@ func (id ID) GetPoint(sel SEL) NSPoint {
 		unsafe.Pointer(&argBox.sel),
 	}
 
-	// Result buffer sized to [4]float64 because goffi's handleHFAReturn always
+	// Result buffer sized to [4]float64 because Trogon Native's handleHFAReturn always
 	// casts rvalue to *[4]float64 regardless of the actual element count, and
 	// Go 1.26's checkptr (enabled by -race) rejects a smaller allocation.
 	var result [4]float64
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -1204,7 +1204,7 @@ func (id ID) GetUint64(sel SEL) uint64 {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.UInt64TypeDescriptor,
@@ -1228,7 +1228,7 @@ func (id ID) GetUint64(sel SEL) uint64 {
 	}
 
 	var result uint64
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -1257,7 +1257,7 @@ func (id ID) GetInt64(sel SEL) int64 {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.SInt64TypeDescriptor,
@@ -1281,7 +1281,7 @@ func (id ID) GetInt64(sel SEL) int64 {
 	}
 
 	var result int64
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -1310,7 +1310,7 @@ func (id ID) GetDouble(sel SEL) float64 {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.DoubleTypeDescriptor,
@@ -1334,7 +1334,7 @@ func (id ID) GetDouble(sel SEL) float64 {
 	}
 
 	var result float64
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSendFpret,
 		unsafe.Pointer(&result),
@@ -1363,7 +1363,7 @@ func (id ID) GetBool(sel SEL) bool {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.UInt8TypeDescriptor, // BOOL is char (uint8)
@@ -1387,7 +1387,7 @@ func (id ID) GetBool(sel SEL) bool {
 	}
 
 	var result uint8
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -1417,7 +1417,7 @@ func (id ID) SendSize(sel SEL, size NSSize) ID {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -1444,7 +1444,7 @@ func (id ID) SendSize(sel SEL, size NSSize) ID {
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -1475,7 +1475,7 @@ func (id ID) SendPoint(sel SEL, point NSPoint) ID {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -1502,7 +1502,7 @@ func (id ID) SendPoint(sel SEL, point NSPoint) ID {
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
@@ -1526,7 +1526,7 @@ func AllocateClassPair(superclass Class, name string) Class {
 	nameBytes := append([]byte(name), 0)
 
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall,
+	if err := native.Prepare(cif, types.DefaultCall,
 		types.PointerTypeDescriptor,
 		[]*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
@@ -1544,7 +1544,7 @@ func AllocateClassPair(superclass Class, name string) Class {
 	var extraBytes uintptr
 
 	var result uintptr
-	if _, err := ffi.CallFunction(cif,
+	if _, err := native.Call(cif,
 		objcRT.objcAllocateClassPair,
 		unsafe.Pointer(&result),
 		[]unsafe.Pointer{
@@ -1559,7 +1559,7 @@ func AllocateClassPair(superclass Class, name string) Class {
 }
 
 // ClassAddMethod adds a method to a class. imp is a C function pointer
-// (use ffi.NewCallback to create from Go function). types is the ObjC
+// (use native.NewCallback to create from Go function). types is the ObjC
 // type encoding string (e.g., "v@:@" for void(id,SEL,id)).
 func ClassAddMethod(cls Class, sel SEL, imp uintptr, typeEncoding string) bool {
 	if err := initRuntime(); err != nil {
@@ -1569,7 +1569,7 @@ func ClassAddMethod(cls Class, sel SEL, imp uintptr, typeEncoding string) bool {
 	typeBytes := append([]byte(typeEncoding), 0)
 
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall,
+	if err := native.Prepare(cif, types.DefaultCall,
 		types.PointerTypeDescriptor,
 		[]*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
@@ -1587,7 +1587,7 @@ func ClassAddMethod(cls Class, sel SEL, imp uintptr, typeEncoding string) bool {
 	typePtr := unsafe.Pointer(&typeBytes[0])
 
 	var result uintptr
-	if _, err := ffi.CallFunction(cif,
+	if _, err := native.Call(cif,
 		objcRT.classAddMethod,
 		unsafe.Pointer(&result),
 		[]unsafe.Pointer{
@@ -1609,7 +1609,7 @@ func RegisterClassPair(cls Class) {
 	}
 
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall,
+	if err := native.Prepare(cif, types.DefaultCall,
 		types.VoidTypeDescriptor,
 		[]*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
@@ -1619,7 +1619,7 @@ func RegisterClassPair(cls Class) {
 	}
 
 	clsPtr := uintptr(cls)
-	_, _ = ffi.CallFunction(cif,
+	_, _ = native.Call(cif,
 		objcRT.objcRegisterClassPair,
 		nil,
 		[]unsafe.Pointer{

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 var fractionalIfaces struct {
@@ -75,7 +75,7 @@ func initFractionalScaleInterfaces() {
 			Methods:     uintptr(unsafe.Pointer(&fractionalIfaces.viewportMethods[0])),
 		}
 
-		fractionalScaleListener[0] = ffi.NewCallback(fractionalPreferredScaleCb)
+		fractionalScaleListener[0] = native.NewCallback(fractionalPreferredScaleCb)
 	})
 }
 

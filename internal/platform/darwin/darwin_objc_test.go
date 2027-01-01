@@ -10,9 +10,9 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
 	platformdarwin "github.com/trogonengine/platform/internal/platform/darwin"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 type nsPoint struct {
@@ -107,49 +107,49 @@ func loadObjcRuntime(t *testing.T) *objcRuntime {
 		rt := &objcRuntime{}
 		var err error
 
-		rt.libobjc, err = ffi.LoadLibrary("/usr/lib/libobjc.A.dylib")
+		rt.libobjc, err = native.LoadLibrary("/usr/lib/libobjc.A.dylib")
 		if err != nil {
 			errObjcInit = err
 			return
 		}
-		rt.foundation, err = ffi.LoadLibrary("/System/Library/Frameworks/Foundation.framework/Foundation")
+		rt.foundation, err = native.LoadLibrary("/System/Library/Frameworks/Foundation.framework/Foundation")
 		if err != nil {
 			errObjcInit = err
 			return
 		}
-		rt.appKit, err = ffi.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+		rt.appKit, err = native.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
 		if err != nil {
 			errObjcInit = err
 			return
 		}
-		rt.quartzCore, err = ffi.LoadLibrary("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
+		rt.quartzCore, err = native.LoadLibrary("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
 		if err != nil {
 			errObjcInit = err
 			return
 		}
-		rt.coreFoundation, err = ffi.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-		if err != nil {
-			errObjcInit = err
-			return
-		}
-
-		rt.objcGetClass, err = ffi.GetSymbol(rt.libobjc, "objc_getClass")
-		if err != nil {
-			errObjcInit = err
-			return
-		}
-		rt.selRegisterName, err = ffi.GetSymbol(rt.libobjc, "sel_registerName")
-		if err != nil {
-			errObjcInit = err
-			return
-		}
-		rt.objcMsgSend, err = ffi.GetSymbol(rt.libobjc, "objc_msgSend")
+		rt.coreFoundation, err = native.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 		if err != nil {
 			errObjcInit = err
 			return
 		}
 
-		err = ffi.PrepareCallInterface(
+		rt.objcGetClass, err = native.GetSymbol(rt.libobjc, "objc_getClass")
+		if err != nil {
+			errObjcInit = err
+			return
+		}
+		rt.selRegisterName, err = native.GetSymbol(rt.libobjc, "sel_registerName")
+		if err != nil {
+			errObjcInit = err
+			return
+		}
+		rt.objcMsgSend, err = native.GetSymbol(rt.libobjc, "objc_msgSend")
+		if err != nil {
+			errObjcInit = err
+			return
+		}
+
+		err = native.Prepare(
 			&rt.cifCStringToPtr,
 			types.DefaultCall,
 			types.PointerTypeDescriptor,
@@ -177,7 +177,7 @@ func (rt *objcRuntime) getClass(t *testing.T, name string) uintptr {
 	namePtr := unsafe.Pointer(&cname[0])
 
 	var result uintptr
-	_, err := ffi.CallFunction(
+	_, err := native.Call(
 		&rt.cifCStringToPtr,
 		rt.objcGetClass,
 		unsafe.Pointer(&result),
@@ -200,7 +200,7 @@ func (rt *objcRuntime) sel(t *testing.T, name string) uintptr {
 	namePtr := unsafe.Pointer(&cname[0])
 
 	var result uintptr
-	_, err := ffi.CallFunction(
+	_, err := native.Call(
 		&rt.cifCStringToPtr,
 		rt.selRegisterName,
 		unsafe.Pointer(&result),
@@ -270,8 +270,8 @@ func objcCall(t *testing.T, rt *objcRuntime, retType *types.TypeDescriptor, rval
 	}
 
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall, retType, argTypes); err != nil {
-		t.Fatalf("ffi.PrepareCallInterface failed: %v", err)
+	if err := native.Prepare(cif, types.DefaultCall, retType, argTypes); err != nil {
+		t.Fatalf("native.PrepareCallInterface failed: %v", err)
 	}
 
 	selfPtr := self
@@ -282,7 +282,7 @@ func objcCall(t *testing.T, rt *objcRuntime, retType *types.TypeDescriptor, rval
 		argPtrs = append(argPtrs, arg.ptr)
 	}
 
-	if _, err := ffi.CallFunction(cif, rt.objcMsgSend, rvalue, argPtrs); err != nil {
+	if _, err := native.Call(cif, rt.objcMsgSend, rvalue, argPtrs); err != nil {
 		t.Fatalf("objc_msgSend failed: %v", err)
 	}
 	runtime.KeepAlive(args)
@@ -366,25 +366,25 @@ func withAutoreleasePool(t *testing.T, rt *objcRuntime, fn func()) {
 func loadMetalDevice(t *testing.T) uintptr {
 	t.Helper()
 
-	metal, err := ffi.LoadLibrary("/System/Library/Frameworks/Metal.framework/Metal")
+	metal, err := native.LoadLibrary("/System/Library/Frameworks/Metal.framework/Metal")
 	if err != nil {
-		t.Fatalf("ffi.LoadLibrary(Metal) failed: %v", err)
+		t.Fatalf("native.LoadLibrary(Metal) failed: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = ffi.FreeLibrary(metal)
+		_ = native.FreeLibrary(metal)
 	})
 
-	createDevice, err := ffi.GetSymbol(metal, "MTLCreateSystemDefaultDevice")
+	createDevice, err := native.GetSymbol(metal, "MTLCreateSystemDefaultDevice")
 	if err != nil {
-		t.Fatalf("ffi.GetSymbol(MTLCreateSystemDefaultDevice) failed: %v", err)
+		t.Fatalf("native.GetSymbol(MTLCreateSystemDefaultDevice) failed: %v", err)
 	}
 
 	cifDevice := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cifDevice, types.DefaultCall, types.PointerTypeDescriptor, nil); err != nil {
-		t.Fatalf("ffi.PrepareCallInterface(MTLCreateSystemDefaultDevice) failed: %v", err)
+	if err := native.Prepare(cifDevice, types.DefaultCall, types.PointerTypeDescriptor, nil); err != nil {
+		t.Fatalf("native.Prepare(MTLCreateSystemDefaultDevice) failed: %v", err)
 	}
 	var device uintptr
-	if _, err := ffi.CallFunction(cifDevice, createDevice, unsafe.Pointer(&device), nil); err != nil {
+	if _, err := native.Call(cifDevice, createDevice, unsafe.Pointer(&device), nil); err != nil {
 		t.Fatalf("MTLCreateSystemDefaultDevice call failed: %v", err)
 	}
 	if device == 0 {
@@ -533,7 +533,7 @@ func TestDarwinNSStringRoundTrip(t *testing.T) {
 		selLength := rt.sel(t, "length")
 		selRelease := rt.sel(t, "release")
 
-		hello := []byte("goffi\x00")
+		hello := []byte("native\x00")
 		helloPtr := unsafe.Pointer(&hello[0])
 
 		obj := objcCallRet[uintptr](t, rt, strClass, selAlloc)
@@ -548,16 +548,16 @@ func TestDarwinNSStringRoundTrip(t *testing.T) {
 		defer objcCallVoid(t, rt, obj, selRelease)
 
 		length := objcCallRet[uint64](t, rt, obj, selLength)
-		if length != 5 {
-			t.Fatalf("NSString length = %d, want 5", length)
+		if want := uint64(len(hello) - 1); length != want {
+			t.Fatalf("NSString length = %d, want %d", length, want)
 		}
 
 		utf8Ptr := objcCallRet[unsafe.Pointer](t, rt, obj, selUTF8)
 		if utf8Ptr == nil {
 			t.Fatal("NSString UTF8String returned nil")
 		}
-		if got := cString(utf8Ptr); got != "goffi" {
-			t.Fatalf("NSString UTF8String = %q, want %q", got, "goffi")
+		if got := cString(utf8Ptr); got != "native" {
+			t.Fatalf("NSString UTF8String = %q, want %q", got, "native")
 		}
 	})
 }
@@ -641,36 +641,36 @@ func TestDarwinCoreGraphicsStructs(t *testing.T) {
 		t.Skip("struct argument/return tests require arm64")
 	}
 
-	handle, err := ffi.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	handle, err := native.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	if err != nil {
-		t.Fatalf("ffi.LoadLibrary(CoreGraphics) failed: %v", err)
+		t.Fatalf("native.LoadLibrary(CoreGraphics) failed: %v", err)
 	}
-	defer ffi.FreeLibrary(handle)
+	defer native.FreeLibrary(handle)
 
-	mainDisplayID, err := ffi.GetSymbol(handle, "CGMainDisplayID")
+	mainDisplayID, err := native.GetSymbol(handle, "CGMainDisplayID")
 	if err != nil {
-		t.Fatalf("ffi.GetSymbol(CGMainDisplayID) failed: %v", err)
+		t.Fatalf("native.GetSymbol(CGMainDisplayID) failed: %v", err)
 	}
-	displayBounds, err := ffi.GetSymbol(handle, "CGDisplayBounds")
+	displayBounds, err := native.GetSymbol(handle, "CGDisplayBounds")
 	if err != nil {
-		t.Fatalf("ffi.GetSymbol(CGDisplayBounds) failed: %v", err)
+		t.Fatalf("native.GetSymbol(CGDisplayBounds) failed: %v", err)
 	}
-	pathCreateRect, err := ffi.GetSymbol(handle, "CGPathCreateWithRect")
+	pathCreateRect, err := native.GetSymbol(handle, "CGPathCreateWithRect")
 	if err != nil {
-		t.Fatalf("ffi.GetSymbol(CGPathCreateWithRect) failed: %v", err)
+		t.Fatalf("native.GetSymbol(CGPathCreateWithRect) failed: %v", err)
 	}
-	pathRelease, err := ffi.GetSymbol(handle, "CGPathRelease")
+	pathRelease, err := native.GetSymbol(handle, "CGPathRelease")
 	if err != nil {
-		t.Fatalf("ffi.GetSymbol(CGPathRelease) failed: %v", err)
+		t.Fatalf("native.GetSymbol(CGPathRelease) failed: %v", err)
 	}
 
 	displayIDCIF := &types.CallInterface{}
-	err = ffi.PrepareCallInterface(displayIDCIF, types.DefaultCall, types.UInt32TypeDescriptor, nil)
+	err = native.Prepare(displayIDCIF, types.DefaultCall, types.UInt32TypeDescriptor, nil)
 	if err != nil {
-		t.Fatalf("ffi.PrepareCallInterface(CGMainDisplayID) failed: %v", err)
+		t.Fatalf("native.Prepare(CGMainDisplayID) failed: %v", err)
 	}
 	var displayID uint32
-	_, err = ffi.CallFunction(displayIDCIF, mainDisplayID, unsafe.Pointer(&displayID), nil)
+	_, err = native.Call(displayIDCIF, mainDisplayID, unsafe.Pointer(&displayID), nil)
 	if err != nil {
 		t.Fatalf("CGMainDisplayID call failed: %v", err)
 	}
@@ -679,15 +679,15 @@ func TestDarwinCoreGraphicsStructs(t *testing.T) {
 	}
 
 	boundsCIF := &types.CallInterface{}
-	err = ffi.PrepareCallInterface(boundsCIF, types.DefaultCall, nsRectType, []*types.TypeDescriptor{
+	err = native.Prepare(boundsCIF, types.DefaultCall, nsRectType, []*types.TypeDescriptor{
 		types.UInt32TypeDescriptor,
 	})
 	if err != nil {
-		t.Fatalf("ffi.PrepareCallInterface(CGDisplayBounds) failed: %v", err)
+		t.Fatalf("native.Prepare(CGDisplayBounds) failed: %v", err)
 	}
 
 	var bounds nsRect
-	_, err = ffi.CallFunction(boundsCIF, displayBounds, unsafe.Pointer(&bounds), []unsafe.Pointer{
+	_, err = native.Call(boundsCIF, displayBounds, unsafe.Pointer(&bounds), []unsafe.Pointer{
 		unsafe.Pointer(&displayID),
 	})
 	if err != nil {
@@ -698,12 +698,12 @@ func TestDarwinCoreGraphicsStructs(t *testing.T) {
 	}
 
 	pathCIF := &types.CallInterface{}
-	err = ffi.PrepareCallInterface(pathCIF, types.DefaultCall, types.PointerTypeDescriptor, []*types.TypeDescriptor{
+	err = native.Prepare(pathCIF, types.DefaultCall, types.PointerTypeDescriptor, []*types.TypeDescriptor{
 		nsRectType,
 		types.PointerTypeDescriptor,
 	})
 	if err != nil {
-		t.Fatalf("ffi.PrepareCallInterface(CGPathCreateWithRect) failed: %v", err)
+		t.Fatalf("native.Prepare(CGPathCreateWithRect) failed: %v", err)
 	}
 
 	rect := nsRect{
@@ -712,7 +712,7 @@ func TestDarwinCoreGraphicsStructs(t *testing.T) {
 	}
 	var transform uintptr
 	var path uintptr
-	_, err = ffi.CallFunction(pathCIF, pathCreateRect, unsafe.Pointer(&path), []unsafe.Pointer{
+	_, err = native.Call(pathCIF, pathCreateRect, unsafe.Pointer(&path), []unsafe.Pointer{
 		unsafe.Pointer(&rect),
 		unsafe.Pointer(&transform),
 	})
@@ -724,13 +724,13 @@ func TestDarwinCoreGraphicsStructs(t *testing.T) {
 	}
 
 	releaseCIF := &types.CallInterface{}
-	err = ffi.PrepareCallInterface(releaseCIF, types.DefaultCall, types.VoidTypeDescriptor, []*types.TypeDescriptor{
+	err = native.Prepare(releaseCIF, types.DefaultCall, types.VoidTypeDescriptor, []*types.TypeDescriptor{
 		types.PointerTypeDescriptor,
 	})
 	if err != nil {
-		t.Fatalf("ffi.PrepareCallInterface(CGPathRelease) failed: %v", err)
+		t.Fatalf("native.Prepare(CGPathRelease) failed: %v", err)
 	}
-	_, err = ffi.CallFunction(releaseCIF, pathRelease, nil, []unsafe.Pointer{
+	_, err = native.Call(releaseCIF, pathRelease, nil, []unsafe.Pointer{
 		unsafe.Pointer(&path),
 	})
 	if err != nil {
@@ -745,22 +745,22 @@ func TestDarwinCAMetalLayerProperties(t *testing.T) {
 
 	rt := loadObjcRuntime(t)
 
-	metal, err := ffi.LoadLibrary("/System/Library/Frameworks/Metal.framework/Metal")
+	metal, err := native.LoadLibrary("/System/Library/Frameworks/Metal.framework/Metal")
 	if err != nil {
-		t.Fatalf("ffi.LoadLibrary(Metal) failed: %v", err)
+		t.Fatalf("native.LoadLibrary(Metal) failed: %v", err)
 	}
-	defer ffi.FreeLibrary(metal)
-	createDevice, err := ffi.GetSymbol(metal, "MTLCreateSystemDefaultDevice")
+	defer native.FreeLibrary(metal)
+	createDevice, err := native.GetSymbol(metal, "MTLCreateSystemDefaultDevice")
 	if err != nil {
-		t.Fatalf("ffi.GetSymbol(MTLCreateSystemDefaultDevice) failed: %v", err)
+		t.Fatalf("native.GetSymbol(MTLCreateSystemDefaultDevice) failed: %v", err)
 	}
 
 	cifDevice := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cifDevice, types.DefaultCall, types.PointerTypeDescriptor, nil); err != nil {
-		t.Fatalf("ffi.PrepareCallInterface(MTLCreateSystemDefaultDevice) failed: %v", err)
+	if err := native.Prepare(cifDevice, types.DefaultCall, types.PointerTypeDescriptor, nil); err != nil {
+		t.Fatalf("native.Prepare(MTLCreateSystemDefaultDevice) failed: %v", err)
 	}
 	var device uintptr
-	if _, err := ffi.CallFunction(cifDevice, createDevice, unsafe.Pointer(&device), nil); err != nil {
+	if _, err := native.Call(cifDevice, createDevice, unsafe.Pointer(&device), nil); err != nil {
 		t.Fatalf("MTLCreateSystemDefaultDevice call failed: %v", err)
 	}
 	if device == 0 {
@@ -849,7 +849,7 @@ func TestDarwinObjcStressLoop(t *testing.T) {
 	selSetDisplaySyncEnabled := rt.sel(t, "setDisplaySyncEnabled:")
 	selNextDrawable := rt.sel(t, "nextDrawable")
 
-	hello := []byte("goffi\x00")
+	hello := []byte("native\x00")
 	helloPtr := unsafe.Pointer(&hello[0])
 	alpha := []byte("alpha\x00")
 	alphaPtr := unsafe.Pointer(&alpha[0])

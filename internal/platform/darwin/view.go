@@ -7,7 +7,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // GoGPUView is a custom NSView subclass that overrides keyDown:, keyUp:,
@@ -217,7 +217,7 @@ func registerGoGPUViewClass() (Class, error) {
 	// ObjC: -(NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
 	// Type encoding: "Q@:@" (returns NSUInteger/NSDragOperation, self, _cmd, id)
 	// Note: NSDragOperation is NSUInteger (uint64 on 64-bit), ObjC encoding "Q".
-	draggingEnteredIMP := ffi.NewCallback(func(self, sel, sender uintptr) uintptr {
+	draggingEnteredIMP := native.NewCallback(func(self, sel, sender uintptr) uintptr {
 		handler := getViewDragHandler(self)
 		if handler == nil {
 			return NSDragOperationNone
@@ -239,7 +239,7 @@ func registerGoGPUViewClass() (Class, error) {
 
 	// draggingUpdated: — fires as the drag moves over the view.
 	// ObjC: -(NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender
-	draggingUpdatedIMP := ffi.NewCallback(func(self, sel, sender uintptr) uintptr {
+	draggingUpdatedIMP := native.NewCallback(func(self, sel, sender uintptr) uintptr {
 		handler := getViewDragHandler(self)
 		if handler == nil {
 			return NSDragOperationNone
@@ -259,7 +259,7 @@ func registerGoGPUViewClass() (Class, error) {
 
 	// draggingExited: — fires when the drag leaves the view bounds.
 	// ObjC: -(void)draggingExited:(id<NSDraggingInfo>)sender
-	draggingExitedIMP := ffi.NewCallback(func(self, sel, sender uintptr) uintptr {
+	draggingExitedIMP := native.NewCallback(func(self, sel, sender uintptr) uintptr {
 		handler := getViewDragHandler(self)
 		if handler == nil {
 			return 0
@@ -273,14 +273,14 @@ func registerGoGPUViewClass() (Class, error) {
 
 	// prepareForDragOperation: — return YES to accept the drop.
 	// ObjC: -(BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender
-	prepareForDragIMP := ffi.NewCallback(func(self, sel, sender uintptr) uintptr {
+	prepareForDragIMP := native.NewCallback(func(self, sel, sender uintptr) uintptr {
 		return 1 // YES — always accept drops
 	})
 	ClassAddMethod(cls, RegisterSelector("prepareForDragOperation:"), prepareForDragIMP, "B@:@")
 
 	// performDragOperation: — the actual drop. Extract file paths and emit event.
 	// ObjC: -(BOOL)performDragOperation:(id<NSDraggingInfo>)sender
-	performDragIMP := ffi.NewCallback(func(self, sel, sender uintptr) uintptr {
+	performDragIMP := native.NewCallback(func(self, sel, sender uintptr) uintptr {
 		handler := getViewDragHandler(self)
 		if handler == nil {
 			return 0 // NO
@@ -307,7 +307,7 @@ func registerGoGPUViewClass() (Class, error) {
 
 	// draggingSession:sourceOperationMaskForDraggingContext:
 	// Tells AppKit which drag operations we support as a source.
-	sourceOpMaskIMP := ffi.NewCallback(func(self, sel, session, context uintptr) uintptr {
+	sourceOpMaskIMP := native.NewCallback(func(self, sel, session, context uintptr) uintptr {
 		return 1 | 16 // NSDragOperationCopy | NSDragOperationMove
 	})
 	ClassAddMethod(cls,
@@ -318,7 +318,7 @@ func registerGoGPUViewClass() (Class, error) {
 	// Called when an outgoing drag session ends. Provides the actual operation
 	// (Copy/Move/None) so we can relay it to the Go callback.
 	// NSPoint (two doubles) passed by value — we ignore point coords, only need operation.
-	dragEndedIMP := ffi.NewCallback(func(self, sel, session uintptr, ptX, ptY float64, operation uintptr) uintptr {
+	dragEndedIMP := native.NewCallback(func(self, sel, session uintptr, ptX, ptY float64, operation uintptr) uintptr {
 		cb := getDragSourceCallback(self)
 		if cb != nil {
 			cb(DragOperation(operation))
@@ -336,7 +336,7 @@ func registerGoGPUViewClass() (Class, error) {
 func registerGoGPUViewKeyboardAndTextMethods(cls Class, textInput bool) {
 	// keyDown: — handle keyboard event, prevent default NSBeep chain.
 	// ObjC signature: -(void)keyDown:(NSEvent*)event → "v@:@"
-	keyDownIMP := ffi.NewCallback(func(self, sel, event uintptr) uintptr {
+	keyDownIMP := native.NewCallback(func(self, sel, event uintptr) uintptr {
 		if handler, ok := getViewTextInputHandler(self); ok && handler.KeyDown != nil {
 			handler.KeyDown(ID(event))
 		}
@@ -349,20 +349,20 @@ func registerGoGPUViewKeyboardAndTextMethods(cls Class, textInput bool) {
 	ClassAddMethod(cls, RegisterSelector("keyDown:"), keyDownIMP, "v@:@")
 
 	// keyUp: — same pattern, prevent super from running.
-	keyUpIMP := ffi.NewCallback(func(self, sel, event uintptr) uintptr {
+	keyUpIMP := native.NewCallback(func(self, sel, event uintptr) uintptr {
 		return 0
 	})
 	ClassAddMethod(cls, RegisterSelector("keyUp:"), keyUpIMP, "v@:@")
 
 	// flagsChanged: — modifier key events (Shift, Cmd, etc.)
-	flagsChangedIMP := ffi.NewCallback(func(self, sel, event uintptr) uintptr {
+	flagsChangedIMP := native.NewCallback(func(self, sel, event uintptr) uintptr {
 		return 0
 	})
 	ClassAddMethod(cls, RegisterSelector("flagsChanged:"), flagsChangedIMP, "v@:@")
 
 	// doCommandBySelector: — no-op. This is the method that calls NSBeep()
 	// when no responder handles the command. GLFW uses empty {}, SDL3 same.
-	doCommandIMP := ffi.NewCallback(func(self, sel, aSelector uintptr) uintptr {
+	doCommandIMP := native.NewCallback(func(self, sel, aSelector uintptr) uintptr {
 		if handler, ok := getViewTextInputHandler(self); ok && handler.Command != nil {
 			handler.Command()
 		}
@@ -371,7 +371,7 @@ func registerGoGPUViewKeyboardAndTextMethods(cls Class, textInput bool) {
 	ClassAddMethod(cls, RegisterSelector("doCommandBySelector:"), doCommandIMP, "v@::")
 
 	// acceptsFirstResponder — return YES so the view receives key events.
-	acceptsIMP := ffi.NewCallback(func(self, sel uintptr) uintptr {
+	acceptsIMP := native.NewCallback(func(self, sel uintptr) uintptr {
 		return 1 // YES
 	})
 	ClassAddMethod(cls, RegisterSelector("acceptsFirstResponder"), acceptsIMP, "B@:")
@@ -379,15 +379,15 @@ func registerGoGPUViewKeyboardAndTextMethods(cls Class, textInput bool) {
 	if textInput {
 		// NSTextView's mouse tracking and contextual menu must not intercept
 		// pointer events already delivered by GoGPU's event pump.
-		mouseIMP := ffi.NewCallback(func(self, sel, event uintptr) uintptr { return 0 })
+		mouseIMP := native.NewCallback(func(self, sel, event uintptr) uintptr { return 0 })
 		// mouseEntered:/mouseExited: come from the pointer tracking area
 		// (AddPointerTrackingArea); the event pump reports them.
 		for _, name := range []string{"mouseDown:", "mouseDragged:", "mouseUp:", "rightMouseDown:", "rightMouseDragged:", "rightMouseUp:", "otherMouseDown:", "otherMouseDragged:", "otherMouseUp:", "mouseEntered:", "mouseExited:"} {
 			ClassAddMethod(cls, RegisterSelector(name), mouseIMP, "v@:@")
 		}
-		noCursorRects := ffi.NewCallback(func(self, sel uintptr) uintptr { return 0 })
+		noCursorRects := native.NewCallback(func(self, sel uintptr) uintptr { return 0 })
 		ClassAddMethod(cls, RegisterSelector("resetCursorRects"), noCursorRects, "v@:")
-		noMenu := ffi.NewCallback(func(self, sel, event uintptr) uintptr { return 0 })
+		noMenu := native.NewCallback(func(self, sel, event uintptr) uintptr { return 0 })
 		ClassAddMethod(cls, RegisterSelector("menuForEvent:"), noMenu, "@@:@")
 		registerGoGPUViewTextInputMethods(cls)
 	}
@@ -410,7 +410,7 @@ type nsRange struct {
 
 func registerGoGPUViewMarkedTextMethods(cls Class) {
 	// NSTextInputClient mutators.
-	setMarkedTextIMP := ffi.NewCallback(func(self, sel, text uintptr, selected, replacement nsRange) uintptr {
+	setMarkedTextIMP := native.NewCallback(func(self, sel, text uintptr, selected, replacement nsRange) uintptr {
 		selectedLocation, selectedLength := selected.Location, selected.Length
 		replacementLocation, replacementLength := replacement.Location, replacement.Length
 		textID := ID(text)
@@ -434,7 +434,7 @@ func registerGoGPUViewMarkedTextMethods(cls Class) {
 
 	// Older input methods still send the two-argument spelling. Keep it as
 	// a compatibility shim and forward it to NSTextView's implementation.
-	setMarkedTextLegacyIMP := ffi.NewCallback(func(self, sel, text,
+	setMarkedTextLegacyIMP := native.NewCallback(func(self, sel, text,
 		selectedLocation, selectedLength uintptr) uintptr {
 		textID := ID(text)
 		if !isViewTextInputForwarding(self) {
@@ -456,7 +456,7 @@ func registerGoGPUViewMarkedTextMethods(cls Class) {
 }
 
 func registerGoGPUViewInsertTextMethods(cls Class) {
-	insertTextIMP := ffi.NewCallback(func(self, sel, text,
+	insertTextIMP := native.NewCallback(func(self, sel, text,
 		replacementLocation, replacementLength uintptr) uintptr {
 		textID := ID(text)
 		if !isViewTextInputForwarding(self) {
@@ -481,7 +481,7 @@ func registerGoGPUViewInsertTextMethods(cls Class) {
 		insertTextIMP, "v@:@{_NSRange=QQ}")
 
 	// Compatibility with the pre-10.6 insertText: spelling.
-	insertTextLegacyIMP := ffi.NewCallback(func(self, sel, text uintptr) uintptr {
+	insertTextLegacyIMP := native.NewCallback(func(self, sel, text uintptr) uintptr {
 		textID := ID(text)
 		if !isViewTextInputForwarding(self) {
 			if handler, ok := getViewTextInputHandler(self); ok && handler.InsertText != nil {
@@ -500,7 +500,7 @@ func registerGoGPUViewInsertTextMethods(cls Class) {
 }
 
 func registerGoGPUViewUnmarkAndSubstringMethods(cls Class) {
-	unmarkTextIMP := ffi.NewCallback(func(self, sel uintptr) uintptr {
+	unmarkTextIMP := native.NewCallback(func(self, sel uintptr) uintptr {
 		if !isViewTextInputForwarding(self) {
 			if handler, ok := getViewTextInputHandler(self); ok && handler.UnmarkText != nil {
 				handler.UnmarkText()
@@ -515,7 +515,7 @@ func registerGoGPUViewUnmarkAndSubstringMethods(cls Class) {
 	ClassAddMethod(cls, RegisterSelector("unmarkText"), unmarkTextIMP, "v@:")
 
 	// AppKit must not read the temporary preedit as application context.
-	attributedSubstringIMP := ffi.NewCallback(func(self, sel, location,
+	attributedSubstringIMP := native.NewCallback(func(self, sel, location,
 		length, actualRange uintptr) uintptr {
 		return 0
 	})

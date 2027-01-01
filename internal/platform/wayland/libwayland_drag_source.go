@@ -31,7 +31,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // dragSourceState tracks an active outgoing drag session.
@@ -59,17 +59,17 @@ var (
 func initDragSourceListeners() {
 	dragSourceListenerOnce.Do(func() {
 		// event 0: target(mime_type) — ignored
-		dragSourceListener[0] = ffi.NewCallback(dragSourceTargetCb)
+		dragSourceListener[0] = native.NewCallback(dragSourceTargetCb)
 		// event 1: send(mime_type, fd) — write data to fd
-		dragSourceListener[1] = ffi.NewCallback(dragSourceSendCb)
+		dragSourceListener[1] = native.NewCallback(dragSourceSendCb)
 		// event 2: canceled — drag canceled
-		dragSourceListener[2] = ffi.NewCallback(dragSourceCancelledCb)
+		dragSourceListener[2] = native.NewCallback(dragSourceCancelledCb)
 		// event 3 (v3): dnd_drop_performed — the target may still cancel
-		dragSourceListener[3] = ffi.NewCallback(dataSourceIgnoreCb)
+		dragSourceListener[3] = native.NewCallback(dataSourceIgnoreCb)
 		// event 4 (v3): dnd_finished — the target took the data
-		dragSourceListener[4] = ffi.NewCallback(dragSourceFinishedCb)
+		dragSourceListener[4] = native.NewCallback(dragSourceFinishedCb)
 		// event 5 (v3): action(dnd_action) — the action the drop will use
-		dragSourceListener[5] = ffi.NewCallback(dragSourceActionCb)
+		dragSourceListener[5] = native.NewCallback(dragSourceActionCb)
 	})
 }
 

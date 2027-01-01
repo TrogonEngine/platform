@@ -9,8 +9,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // Screen describes one display, an NSScreen.
@@ -160,7 +160,7 @@ var displayCG struct {
 }
 
 func loadDisplayCG() error {
-	lib, err := ffi.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	lib, err := native.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	if err != nil {
 		return err
 	}
@@ -172,22 +172,22 @@ func loadDisplayCG() error {
 		{"CGDisplayModeGetRefreshRate", &displayCG.refreshRate},
 		{"CGDisplayModeRelease", &displayCG.release},
 	} {
-		if *s.fn, err = ffi.GetSymbol(lib, s.name); err != nil {
+		if *s.fn, err = native.GetSymbol(lib, s.name); err != nil {
 			return err
 		}
 	}
 	displayCG.cifCopy = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(displayCG.cifCopy, types.DefaultCall,
+	if err := native.Prepare(displayCG.cifCopy, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{types.UInt32TypeDescriptor}); err != nil {
 		return err
 	}
 	displayCG.cifRate = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(displayCG.cifRate, types.DefaultCall,
+	if err := native.Prepare(displayCG.cifRate, types.DefaultCall,
 		types.DoubleTypeDescriptor, []*types.TypeDescriptor{types.PointerTypeDescriptor}); err != nil {
 		return err
 	}
 	displayCG.cifRelease = &types.CallInterface{}
-	return ffi.PrepareCallInterface(displayCG.cifRelease, types.DefaultCall,
+	return native.Prepare(displayCG.cifRelease, types.DefaultCall,
 		types.VoidTypeDescriptor, []*types.TypeDescriptor{types.PointerTypeDescriptor})
 }
 
@@ -201,13 +201,13 @@ func displayRefreshRate(displayID uint32) float64 {
 	}
 	var mode unsafe.Pointer
 	args := [1]unsafe.Pointer{unsafe.Pointer(&displayID)}
-	if _, err := ffi.CallFunction(displayCG.cifCopy, displayCG.copyMode, unsafe.Pointer(&mode), args[:]); err != nil || mode == nil {
+	if _, err := native.Call(displayCG.cifCopy, displayCG.copyMode, unsafe.Pointer(&mode), args[:]); err != nil || mode == nil {
 		return 0
 	}
 	var rate float64
 	modeArg := [1]unsafe.Pointer{unsafe.Pointer(&mode)}
-	_, _ = ffi.CallFunction(displayCG.cifRate, displayCG.refreshRate, unsafe.Pointer(&rate), modeArg[:])
-	_, _ = ffi.CallFunction(displayCG.cifRelease, displayCG.release, nil, modeArg[:])
+	_, _ = native.Call(displayCG.cifRate, displayCG.refreshRate, unsafe.Pointer(&rate), modeArg[:])
+	_, _ = native.Call(displayCG.cifRelease, displayCG.release, nil, modeArg[:])
 	if math.IsNaN(rate) || rate < 0 {
 		return 0
 	}

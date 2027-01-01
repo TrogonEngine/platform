@@ -27,7 +27,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // clipboardMIME is the standard MIME type for UTF-8 text clipboard data.
@@ -211,27 +211,27 @@ var clipboardCallbackHandle *LibwaylandHandle
 func initClipboardListeners() {
 	clipboardListenOnce.Do(func() {
 		// wl_data_source events
-		dataSourceListener[0] = ffi.NewCallback(dataSourceTargetCb)
-		dataSourceListener[1] = ffi.NewCallback(dataSourceSendCb)
-		dataSourceListener[2] = ffi.NewCallback(dataSourceCancelledCb)
+		dataSourceListener[0] = native.NewCallback(dataSourceTargetCb)
+		dataSourceListener[1] = native.NewCallback(dataSourceSendCb)
+		dataSourceListener[2] = native.NewCallback(dataSourceCancelledCb)
 		// A selection source never gets the drag-and-drop events, but
 		// libwayland aborts on a NULL listener slot, so fill them all.
-		dataSourceListener[3] = ffi.NewCallback(dataSourceIgnoreCb)
-		dataSourceListener[4] = ffi.NewCallback(dataSourceIgnoreCb)
-		dataSourceListener[5] = ffi.NewCallback(dataSourceIgnoreActionCb)
+		dataSourceListener[3] = native.NewCallback(dataSourceIgnoreCb)
+		dataSourceListener[4] = native.NewCallback(dataSourceIgnoreCb)
+		dataSourceListener[5] = native.NewCallback(dataSourceIgnoreActionCb)
 
 		// wl_data_device events (shared between clipboard and DnD)
-		dataDeviceListener[0] = ffi.NewCallback(dataDeviceDataOfferCb)
-		dataDeviceListener[1] = ffi.NewCallback(dataDeviceEnterCb)
-		dataDeviceListener[2] = ffi.NewCallback(dataDeviceLeaveCb)
-		dataDeviceListener[3] = ffi.NewCallback(dataDeviceMotionCb)
-		dataDeviceListener[4] = ffi.NewCallback(dataDeviceDropCb)
-		dataDeviceListener[5] = ffi.NewCallback(dataDeviceSelectionCb)
+		dataDeviceListener[0] = native.NewCallback(dataDeviceDataOfferCb)
+		dataDeviceListener[1] = native.NewCallback(dataDeviceEnterCb)
+		dataDeviceListener[2] = native.NewCallback(dataDeviceLeaveCb)
+		dataDeviceListener[3] = native.NewCallback(dataDeviceMotionCb)
+		dataDeviceListener[4] = native.NewCallback(dataDeviceDropCb)
+		dataDeviceListener[5] = native.NewCallback(dataDeviceSelectionCb)
 
 		// wl_data_offer events (v3: offer + source_actions + action)
-		dataOfferListener[0] = ffi.NewCallback(dataOfferOfferCb)
-		dataOfferListener[1] = ffi.NewCallback(dataOfferSourceActionsCb)
-		dataOfferListener[2] = ffi.NewCallback(dataOfferActionCb)
+		dataOfferListener[0] = native.NewCallback(dataOfferOfferCb)
+		dataOfferListener[1] = native.NewCallback(dataOfferSourceActionsCb)
+		dataOfferListener[2] = native.NewCallback(dataOfferActionCb)
 	})
 }
 

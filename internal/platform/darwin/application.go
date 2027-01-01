@@ -8,8 +8,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // Errors returned by Application operations.
@@ -322,7 +322,7 @@ func createApplicationDefinedEvent() ID {
 	}
 
 	cif := &types.CallInterface{}
-	err := ffi.PrepareCallInterface(
+	err := native.Prepare(
 		cif,
 		types.DefaultCall,
 		types.PointerTypeDescriptor,
@@ -365,7 +365,7 @@ func createApplicationDefinedEvent() ID {
 	}
 
 	var result uintptr
-	_, err = ffi.CallFunction(
+	_, err = native.Call(
 		cif,
 		objcRT.objcMsgSend,
 		unsafe.Pointer(&result),
