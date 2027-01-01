@@ -504,7 +504,7 @@ func (h *Handle) Close() {
 	h.destroyState()
 	h.destroyKeymap()
 	h.destroyContext()
-	// Note: we don't unload the library (ffi doesn't expose dlclose),
+	// Note: we keep the cached library open,
 	// it stays loaded for the process lifetime.
 }
 
