@@ -11,7 +11,7 @@ package wayland
 // window-confined cursor (CursorModeConfined) on Wayland compositors.
 //
 // Uses the same C-compatible interface descriptor pattern as libwayland_xdg.go.
-// Callbacks via goffi for locked/unlocked and relative_motion events.
+// Callbacks via Trogon Native for locked/unlocked and relative_motion events.
 
 import (
 	"fmt"
@@ -19,7 +19,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // ptrConstraints holds C-compatible interface descriptors for pointer constraints
@@ -171,11 +171,11 @@ var (
 
 func initPointerConstraintListeners() {
 	ptrConstraintListenersOnce.Do(func() {
-		lockedPointerListener[0] = ffi.NewCallback(lockedPointerLockedCb)
-		lockedPointerListener[1] = ffi.NewCallback(lockedPointerUnlockedCb)
-		confinedPointerListener[0] = ffi.NewCallback(confinedPointerConfinedCb)
-		confinedPointerListener[1] = ffi.NewCallback(confinedPointerUnconfinedCb)
-		relPointerListener[0] = ffi.NewCallback(relativePointerMotionCb)
+		lockedPointerListener[0] = native.NewCallback(lockedPointerLockedCb)
+		lockedPointerListener[1] = native.NewCallback(lockedPointerUnlockedCb)
+		confinedPointerListener[0] = native.NewCallback(confinedPointerConfinedCb)
+		confinedPointerListener[1] = native.NewCallback(confinedPointerUnconfinedCb)
+		relPointerListener[0] = native.NewCallback(relativePointerMotionCb)
 	})
 }
 
@@ -330,7 +330,7 @@ func (h *LibwaylandHandle) LockPointer(surface, pointer uintptr, lifetime uint32
 		unsafe.Pointer(&argPtr),
 		unsafe.Pointer(&ifaceAddr),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return fmt.Errorf("wayland: lock_pointer returned NULL")
 	}
@@ -377,7 +377,7 @@ func (h *LibwaylandHandle) ConfinePointer(surface, pointer uintptr, lifetime uin
 		unsafe.Pointer(&argPtr),
 		unsafe.Pointer(&ifaceAddr),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return fmt.Errorf("wayland: confine_pointer returned NULL")
 	}

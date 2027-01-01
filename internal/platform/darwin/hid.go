@@ -9,8 +9,8 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // ErrHIDUnavailable reports that the IOKit HID functions could not be loaded.
@@ -77,11 +77,11 @@ func initHID() error {
 }
 
 func loadHID() error {
-	iokit, err := ffi.LoadLibrary("/System/Library/Frameworks/IOKit.framework/IOKit")
+	iokit, err := native.LoadLibrary("/System/Library/Frameworks/IOKit.framework/IOKit")
 	if err != nil {
 		return errors.Join(ErrHIDUnavailable, err)
 	}
-	cf, err := ffi.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+	cf, err := native.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	if err != nil {
 		return errors.Join(ErrHIDUnavailable, err)
 	}
@@ -106,7 +106,7 @@ func loadHID() error {
 		{cf, "CFRunLoopGetMain", &hid.runLoopGetMain},
 		{cf, "CFRelease", &hid.cfRelease},
 	} {
-		if *s.dst, err = ffi.GetSymbol(s.lib, s.name); err != nil {
+		if *s.dst, err = native.GetSymbol(s.lib, s.name); err != nil {
 			return errors.Join(ErrHIDUnavailable, err)
 		}
 	}
@@ -114,7 +114,7 @@ func loadHID() error {
 	// pointer, not by value: a string with the same text would name a mode
 	// of its own that never runs. The managers also keep the mode without
 	// retaining it, and the constant lives as long as the process.
-	commonModes, err := ffi.GetSymbol(cf, "kCFRunLoopCommonModes")
+	commonModes, err := native.GetSymbol(cf, "kCFRunLoopCommonModes")
 	if err != nil {
 		return errors.Join(ErrHIDUnavailable, err)
 	}
@@ -124,7 +124,7 @@ func loadHID() error {
 	}
 	// IOHIDCheckAccess exists from macOS 10.15, where Input Monitoring began.
 	// Before that no permission is needed.
-	hid.checkAccess, _ = ffi.GetSymbol(iokit, "IOHIDCheckAccess")
+	hid.checkAccess, _ = native.GetSymbol(iokit, "IOHIDCheckAccess")
 
 	ptr, u32, i32 := types.PointerTypeDescriptor, types.UInt32TypeDescriptor, types.SInt32TypeDescriptor
 	for _, c := range []struct {
@@ -145,7 +145,7 @@ func loadHID() error {
 		{&hid.cifU32ToU32, u32, []*types.TypeDescriptor{u32}},
 	} {
 		*c.cif = &types.CallInterface{}
-		if err := ffi.PrepareCallInterface(*c.cif, types.DefaultCall, c.ret, c.args); err != nil {
+		if err := native.Prepare(*c.cif, types.DefaultCall, c.ret, c.args); err != nil {
 			return errors.Join(ErrHIDUnavailable, err)
 		}
 	}
@@ -153,7 +153,7 @@ func loadHID() error {
 	// void (*IOHIDValueCallback)(void *context, IOReturn result, void *sender,
 	// IOHIDValueRef value). One callback serves every manager: context is
 	// the token of the HIDMouse it belongs to.
-	hid.valueCallback = ffi.NewCallback(func(context, _, _, value uintptr) uintptr {
+	hid.valueCallback = native.NewCallback(func(context, _, _, value uintptr) uintptr {
 		if m, ok := hidMice.Load(context); ok {
 			m.(*HIDMouse).deliver(value)
 		}
@@ -168,7 +168,7 @@ func loadHID() error {
 // from its low bytes (little-endian on both darwin targets).
 func hidCall(cif *types.CallInterface, fn unsafe.Pointer, args ...unsafe.Pointer) uint64 {
 	var result uint64
-	if _, err := ffi.CallFunction(cif, fn, unsafe.Pointer(&result), args); err != nil {
+	if _, err := native.Call(cif, fn, unsafe.Pointer(&result), args); err != nil {
 		return 0
 	}
 	return result

@@ -25,7 +25,7 @@ var ffiPointerAllowed = map[string]string{}
 // object alive and in place (unsafe.Pointer rule 4; both Call methods carry
 // //go:uintptrescapes). That holds only for a direct call on the concrete type:
 // the same Call reached through an interface or a func value loses the
-// directive. goffi wrappers, objc msgSend, Wayland marshal helpers and struct
+// directive. Trogon Native wrappers, objc msgSend, Wayland marshal helpers and struct
 // fields read by C are ordinary Go code. Any other conversion of an address must
 // pin the object with runtime.Pinner in the same function, point into a
 // package-level variable, or be listed in ffiPointerAllowed with a reason.

@@ -7,18 +7,18 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
 	"github.com/trogonengine/platform/internal/platform/darwin"
 	"github.com/trogonengine/platform/internal/platform/ios"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // The UIKit side of the iOS backend: the Objective-C classes it registers
 // (an app delegate, a CAMetalLayer-backed view, a view controller), the
 // callbacks UIKit makes into them on the main thread, and UIApplicationMain.
-// Every call goes through the Objective-C runtime with goffi, as the macOS
-// backend does with AppKit; the darwin package supplies the helpers. The one
-// cgo file is main_export_ios.go, the entry point.
+// Every call goes through the Objective-C runtime with Trogon Native, as the macOS
+// backend does with AppKit; the darwin package supplies the helpers.
+// main_export_ios.go registers the native entry point.
 
 // The names of the classes the backend registers.
 const (
@@ -146,11 +146,11 @@ func iosMain(argc int32, argv unsafe.Pointer, mainFn func()) int32 {
 
 // uiApplicationMain calls UIApplicationMain(argc, argv, nil, delegate).
 func uiApplicationMain(argc int32, argv unsafe.Pointer, delegate string) (int32, error) {
-	lib, err := ffi.LoadLibrary(uikitPath)
+	lib, err := native.LoadLibrary(uikitPath)
 	if err != nil {
 		return 0, err
 	}
-	fn, err := ffi.GetSymbol(lib, "UIApplicationMain")
+	fn, err := native.GetSymbol(lib, "UIApplicationMain")
 	if err != nil {
 		return 0, err
 	}
@@ -159,7 +159,7 @@ func uiApplicationMain(argc int32, argv unsafe.Pointer, delegate string) (int32,
 		return 0, errors.New("ios: cannot make the delegate class name")
 	}
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall, types.SInt32TypeDescriptor, []*types.TypeDescriptor{
+	if err := native.Prepare(cif, types.DefaultCall, types.SInt32TypeDescriptor, []*types.TypeDescriptor{
 		types.SInt32TypeDescriptor, types.PointerTypeDescriptor, types.PointerTypeDescriptor, types.PointerTypeDescriptor,
 	}); err != nil {
 		return 0, err
@@ -167,7 +167,7 @@ func uiApplicationMain(argc int32, argv unsafe.Pointer, delegate string) (int32,
 	var principal uintptr
 	delegateID := uintptr(name.ID())
 	var result int32
-	_, err = ffi.CallFunction(cif, fn, unsafe.Pointer(&result), []unsafe.Pointer{
+	_, err = native.Call(cif, fn, unsafe.Pointer(&result), []unsafe.Pointer{
 		unsafe.Pointer(&argc), unsafe.Pointer(&argv), unsafe.Pointer(&principal), unsafe.Pointer(&delegateID),
 	})
 	return result, err
@@ -180,7 +180,7 @@ func registerUIKitClasses() error {
 	r := darwin.RegisterSelector
 	var errs []error
 	add := func(cls darwin.Class, name string, fn any, enc string) {
-		if !darwin.ClassAddMethod(cls, r(name), ffi.NewCallback(fn), enc) {
+		if !darwin.ClassAddMethod(cls, r(name), native.NewCallback(fn), enc) {
 			errs = append(errs, errors.New("ios: cannot add method "+name))
 		}
 	}
@@ -404,11 +404,11 @@ func uikitConstant(library, name string) darwin.ID {
 	if v, ok := uikitConstants.Load(key); ok {
 		return v.(darwin.ID)
 	}
-	lib, err := ffi.LoadLibrary(library)
+	lib, err := native.LoadLibrary(library)
 	if err != nil {
 		return 0
 	}
-	p, err := ffi.GetSymbol(lib, name)
+	p, err := native.GetSymbol(lib, name)
 	if err != nil || p == nil {
 		return 0
 	}
@@ -420,20 +420,20 @@ func uikitConstant(library, name string) darwin.ID {
 // uikitBool calls a UIKit function that takes nothing and returns a BOOL,
 // such as UIAccessibilityIsReduceMotionEnabled.
 func uikitBool(name string) bool {
-	lib, err := ffi.LoadLibrary(uikitPath)
+	lib, err := native.LoadLibrary(uikitPath)
 	if err != nil {
 		return false
 	}
-	fn, err := ffi.GetSymbol(lib, name)
+	fn, err := native.GetSymbol(lib, name)
 	if err != nil {
 		return false
 	}
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall, types.UInt8TypeDescriptor, nil); err != nil {
+	if err := native.Prepare(cif, types.DefaultCall, types.UInt8TypeDescriptor, nil); err != nil {
 		return false
 	}
 	var result uint8
-	if _, err := ffi.CallFunction(cif, fn, unsafe.Pointer(&result), nil); err != nil {
+	if _, err := native.Call(cif, fn, unsafe.Pointer(&result), nil); err != nil {
 		return false
 	}
 	return result != 0

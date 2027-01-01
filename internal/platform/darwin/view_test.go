@@ -7,9 +7,9 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
 	platformdarwin "github.com/trogonengine/platform/internal/platform/darwin"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 type testNSRange struct {
@@ -289,7 +289,7 @@ func TestGoGPUViewTextInputBridge(t *testing.T) {
 
 // makeTestCallback creates a no-op ObjC IMP that calls fn when invoked.
 func makeTestCallback(fn func()) uintptr {
-	return ffi.NewCallback(func(self, sel uintptr) uintptr {
+	return native.NewCallback(func(self, sel uintptr) uintptr {
 		fn()
 		return 0
 	})

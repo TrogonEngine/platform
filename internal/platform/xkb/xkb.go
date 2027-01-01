@@ -16,9 +16,9 @@ import (
 	"log/slog"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
 	"golang.org/x/sys/unix"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // ModsIndices caches XKB modifier indices resolved by name at keymap creation.
@@ -160,7 +160,7 @@ const (
 func New() (*Handle, error) {
 	h := &Handle{}
 
-	lib, err := ffi.LoadLibrary("libxkbcommon.so.0")
+	lib, err := native.LoadLibrary("libxkbcommon.so.0")
 	if err != nil {
 		return nil, fmt.Errorf("xkbcommon: failed to load libxkbcommon.so.0: %w", err)
 	}
@@ -278,7 +278,7 @@ func (h *Handle) SetKeymapFromRMLVO(rules, model, layout, variant, options strin
 		unsafe.Pointer(&namesPtr),
 		unsafe.Pointer(&flags),
 	}
-	_, _ = ffi.CallFunction(&h.cifKeymapNewFromNames, h.fnKeymapNewFromNames, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifKeymapNewFromNames, h.fnKeymapNewFromNames, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return fmt.Errorf("xkbcommon: xkb_keymap_new_from_names returned NULL for layout %q", layout)
 	}
@@ -329,7 +329,7 @@ func (h *Handle) SetKeymapFromNames() error {
 		unsafe.Pointer(&namesPtr),
 		unsafe.Pointer(&flags),
 	}
-	_, _ = ffi.CallFunction(&h.cifKeymapNewFromNames, h.fnKeymapNewFromNames, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifKeymapNewFromNames, h.fnKeymapNewFromNames, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return fmt.Errorf("xkbcommon: xkb_keymap_new_from_names returned NULL (no system keymap?)")
 	}
@@ -392,7 +392,7 @@ func (h *Handle) KeyGetOneSym(keycode uint32) uint32 {
 		unsafe.Pointer(&h.state),
 		unsafe.Pointer(&xkbKey),
 	}
-	_, _ = ffi.CallFunction(&h.cifStateKeyGetOneSym, h.fnStateKeyGetOneSym, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifStateKeyGetOneSym, h.fnStateKeyGetOneSym, unsafe.Pointer(&result), args[:])
 	return result
 }
 
@@ -419,7 +419,7 @@ func (h *Handle) KeyGetLayoutText(keycode uint32) string {
 		unsafe.Pointer(&xkbKey),
 		unsafe.Pointer(&symsOut),
 	}
-	_, _ = ffi.CallFunction(&h.cifStateKeyGetSyms, h.fnStateKeyGetSyms, unsafe.Pointer(&count), args[:])
+	_, _ = native.Call(&h.cifStateKeyGetSyms, h.fnStateKeyGetSyms, unsafe.Pointer(&count), args[:])
 	if count <= 0 || symsPtr == nil {
 		return ""
 	}
@@ -444,7 +444,7 @@ func (h *Handle) keysymToUTF8(sym uint32) string {
 		unsafe.Pointer(&bufPtr),
 		unsafe.Pointer(&size),
 	}
-	_, _ = ffi.CallFunction(&h.cifKeysymToUtf8, h.fnKeysymToUtf8, unsafe.Pointer(&written), args[:])
+	_, _ = native.Call(&h.cifKeysymToUtf8, h.fnKeysymToUtf8, unsafe.Pointer(&written), args[:])
 	if written <= 1 {
 		return ""
 	}
@@ -487,7 +487,7 @@ func (h *Handle) UpdateKey(keycode uint32, pressed bool) {
 		unsafe.Pointer(&xkbKey),
 		unsafe.Pointer(&direction),
 	}
-	_, _ = ffi.CallFunction(&h.cifStateUpdateKey, h.fnStateUpdateKey, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifStateUpdateKey, h.fnStateUpdateKey, unsafe.Pointer(&result), args[:])
 }
 
 // Ready returns true if xkbcommon is loaded and a keymap is active.
@@ -570,7 +570,7 @@ func (h *Handle) KeyRepeats(keycode uint32) bool {
 		unsafe.Pointer(&h.keymap),
 		unsafe.Pointer(&xkbKey),
 	}
-	_, _ = ffi.CallFunction(&h.cifKeymapKeyRepeats, h.fnKeymapKeyRepeats, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifKeymapKeyRepeats, h.fnKeymapKeyRepeats, unsafe.Pointer(&result), args[:])
 	return result == 1
 }
 
@@ -632,7 +632,7 @@ func (h *Handle) resolveSymbols() error {
 	}
 
 	for _, s := range required {
-		sym, err := ffi.GetSymbol(h.lib, s.name)
+		sym, err := native.GetSymbol(h.lib, s.name)
 		if err != nil {
 			return fmt.Errorf("xkbcommon: symbol %s not found: %w", s.name, err)
 		}
@@ -653,7 +653,7 @@ func (h *Handle) resolveSymbols() error {
 	}
 
 	for _, s := range optional {
-		sym, err := ffi.GetSymbol(h.lib, s.name)
+		sym, err := native.GetSymbol(h.lib, s.name)
 		if err != nil {
 			slog.Debug("xkbcommon: optional symbol not found", "name", s.name, "err", err)
 			continue
@@ -679,7 +679,7 @@ func (h *Handle) resolveSymbols() error {
 	}
 
 	for _, s := range phase2 {
-		sym, err := ffi.GetSymbol(h.lib, s.name)
+		sym, err := native.GetSymbol(h.lib, s.name)
 		if err != nil {
 			slog.Debug("xkbcommon: optional symbol not found (Phase 2)", "name", s.name, "err", err)
 			continue
@@ -725,7 +725,7 @@ func (h *Handle) prepareCIFs() error {
 	}
 
 	for _, d := range cifDefs {
-		if err := ffi.PrepareCallInterface(d.cif, types.DefaultCall, d.ret, d.args); err != nil {
+		if err := native.Prepare(d.cif, types.DefaultCall, d.ret, d.args); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF %s: %w", d.name, err)
 		}
 	}
@@ -733,21 +733,21 @@ func (h *Handle) prepareCIFs() error {
 	// Optional CIFs (only prepare if symbol was resolved)
 	if h.fnKeymapNewFromNames != nil {
 		// struct xkb_keymap* xkb_keymap_new_from_names(context, rmlvo_names*, flags)
-		if err := ffi.PrepareCallInterface(&h.cifKeymapNewFromNames, types.DefaultCall, ptr, []*types.TypeDescriptor{ptr, ptr, u32}); err != nil {
+		if err := native.Prepare(&h.cifKeymapNewFromNames, types.DefaultCall, ptr, []*types.TypeDescriptor{ptr, ptr, u32}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF keymap_new_from_names: %w", err)
 		}
 	}
 
 	if h.fnStateKeyGetOneSym != nil {
 		// xkb_keysym_t xkb_state_key_get_one_sym(state, key) -> uint32
-		if err := ffi.PrepareCallInterface(&h.cifStateKeyGetOneSym, types.DefaultCall, u32, []*types.TypeDescriptor{ptr, u32}); err != nil {
+		if err := native.Prepare(&h.cifStateKeyGetOneSym, types.DefaultCall, u32, []*types.TypeDescriptor{ptr, u32}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF state_key_get_one_sym: %w", err)
 		}
 	}
 
 	if h.fnStateUpdateKey != nil {
 		// enum xkb_state_component xkb_state_update_key(state, key, direction) -> uint32
-		if err := ffi.PrepareCallInterface(&h.cifStateUpdateKey, types.DefaultCall, u32, []*types.TypeDescriptor{ptr, u32, u32}); err != nil {
+		if err := native.Prepare(&h.cifStateUpdateKey, types.DefaultCall, u32, []*types.TypeDescriptor{ptr, u32, u32}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF state_update_key: %w", err)
 		}
 	}
@@ -755,28 +755,28 @@ func (h *Handle) prepareCIFs() error {
 	// Phase 2 optional CIFs -- shortcut detection
 	if h.fnKeymapKeyGetSymsByLevel != nil {
 		// int xkb_keymap_key_get_syms_by_level(keymap, key, layout, level, &syms_out) -> int32
-		if err := ffi.PrepareCallInterface(&h.cifKeymapKeyGetSymsByLevel, types.DefaultCall, i32, []*types.TypeDescriptor{ptr, u32, u32, u32, ptr}); err != nil {
+		if err := native.Prepare(&h.cifKeymapKeyGetSymsByLevel, types.DefaultCall, i32, []*types.TypeDescriptor{ptr, u32, u32, u32, ptr}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF keymap_key_get_syms_by_level: %w", err)
 		}
 	}
 
 	if h.fnKeymapModGetIndex != nil {
 		// xkb_mod_index_t xkb_keymap_mod_get_index(keymap, name) -> uint32
-		if err := ffi.PrepareCallInterface(&h.cifKeymapModGetIndex, types.DefaultCall, u32, []*types.TypeDescriptor{ptr, ptr}); err != nil {
+		if err := native.Prepare(&h.cifKeymapModGetIndex, types.DefaultCall, u32, []*types.TypeDescriptor{ptr, ptr}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF keymap_mod_get_index: %w", err)
 		}
 	}
 
 	if h.fnStateModNameIsActive != nil {
 		// int xkb_state_mod_name_is_active(state, name, type) -> int32
-		if err := ffi.PrepareCallInterface(&h.cifStateModNameIsActive, types.DefaultCall, i32, []*types.TypeDescriptor{ptr, ptr, u32}); err != nil {
+		if err := native.Prepare(&h.cifStateModNameIsActive, types.DefaultCall, i32, []*types.TypeDescriptor{ptr, ptr, u32}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF state_mod_name_is_active: %w", err)
 		}
 	}
 
 	if h.fnStateKeyGetLayout != nil {
 		// xkb_layout_index_t xkb_state_key_get_layout(state, key) -> uint32
-		if err := ffi.PrepareCallInterface(&h.cifStateKeyGetLayout, types.DefaultCall, u32, []*types.TypeDescriptor{ptr, u32}); err != nil {
+		if err := native.Prepare(&h.cifStateKeyGetLayout, types.DefaultCall, u32, []*types.TypeDescriptor{ptr, u32}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF state_key_get_layout: %w", err)
 		}
 	}
@@ -784,7 +784,7 @@ func (h *Handle) prepareCIFs() error {
 	// ADR-033: key repeat
 	if h.fnKeymapKeyRepeats != nil {
 		// int xkb_keymap_key_repeats(keymap, key) -> int32
-		if err := ffi.PrepareCallInterface(&h.cifKeymapKeyRepeats, types.DefaultCall, i32, []*types.TypeDescriptor{ptr, u32}); err != nil {
+		if err := native.Prepare(&h.cifKeymapKeyRepeats, types.DefaultCall, i32, []*types.TypeDescriptor{ptr, u32}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF keymap_key_repeats: %w", err)
 		}
 	}
@@ -800,13 +800,13 @@ func (h *Handle) prepareLayoutTextCIFs() error {
 	i32 := types.SInt32TypeDescriptor
 	if h.fnStateKeyGetSyms != nil {
 		// int xkb_state_key_get_syms(state, key, &syms_out) -> int32
-		if err := ffi.PrepareCallInterface(&h.cifStateKeyGetSyms, types.DefaultCall, i32, []*types.TypeDescriptor{ptr, u32, ptr}); err != nil {
+		if err := native.Prepare(&h.cifStateKeyGetSyms, types.DefaultCall, i32, []*types.TypeDescriptor{ptr, u32, ptr}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF state_key_get_syms: %w", err)
 		}
 	}
 	if h.fnKeysymToUtf8 != nil {
 		// int xkb_keysym_to_utf8(keysym, buffer, size) -> int32
-		if err := ffi.PrepareCallInterface(&h.cifKeysymToUtf8, types.DefaultCall, i32, []*types.TypeDescriptor{u32, ptr, types.UInt64TypeDescriptor}); err != nil {
+		if err := native.Prepare(&h.cifKeysymToUtf8, types.DefaultCall, i32, []*types.TypeDescriptor{u32, ptr, types.UInt64TypeDescriptor}); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF keysym_to_utf8: %w", err)
 		}
 	}
@@ -818,7 +818,7 @@ func (h *Handle) contextNew() (uintptr, error) {
 	flags := XKBContextNoFlags
 	var result uintptr
 	args := [1]unsafe.Pointer{unsafe.Pointer(&flags)}
-	_, _ = ffi.CallFunction(&h.cifContextNew, h.fnContextNew, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifContextNew, h.fnContextNew, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return 0, fmt.Errorf("xkbcommon: xkb_context_new returned NULL")
 	}
@@ -842,7 +842,7 @@ func (h *Handle) keymapNewFromString(keymapStr []byte) (uintptr, error) {
 		unsafe.Pointer(&format),
 		unsafe.Pointer(&flags),
 	}
-	_, _ = ffi.CallFunction(&h.cifKeymapNewFromString, h.fnKeymapNewFromString, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifKeymapNewFromString, h.fnKeymapNewFromString, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return 0, fmt.Errorf("xkbcommon: xkb_keymap_new_from_string returned NULL (invalid keymap?)")
 	}
@@ -853,7 +853,7 @@ func (h *Handle) keymapNewFromString(keymapStr []byte) (uintptr, error) {
 func (h *Handle) stateNew(keymap uintptr) (uintptr, error) {
 	var result uintptr
 	args := [1]unsafe.Pointer{unsafe.Pointer(&keymap)}
-	_, _ = ffi.CallFunction(&h.cifStateNew, h.fnStateNew, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifStateNew, h.fnStateNew, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return 0, fmt.Errorf("xkbcommon: xkb_state_new returned NULL")
 	}
@@ -876,7 +876,7 @@ func (h *Handle) stateKeyGetUtf8(key uint32, buf []byte, bufSize uint32) int32 {
 		unsafe.Pointer(&bufPtr),
 		unsafe.Pointer(&bufSize),
 	}
-	_, _ = ffi.CallFunction(&h.cifStateKeyGetUtf8, h.fnStateKeyGetUtf8, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifStateKeyGetUtf8, h.fnStateKeyGetUtf8, unsafe.Pointer(&result), args[:])
 	return result
 }
 
@@ -892,13 +892,13 @@ func (h *Handle) stateUpdateMask(modsDepressed, modsLatched, modsLocked, layoutD
 		unsafe.Pointer(&layoutLatched),
 		unsafe.Pointer(&layoutLocked),
 	}
-	_, _ = ffi.CallFunction(&h.cifStateUpdateMask, h.fnStateUpdateMask, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifStateUpdateMask, h.fnStateUpdateMask, unsafe.Pointer(&result), args[:])
 }
 
 func (h *Handle) destroyState() {
 	if h.state != 0 {
 		args := [1]unsafe.Pointer{unsafe.Pointer(&h.state)}
-		_, _ = ffi.CallFunction(&h.cifStateUnref, h.fnStateUnref, nil, args[:])
+		_, _ = native.Call(&h.cifStateUnref, h.fnStateUnref, nil, args[:])
 		h.state = 0
 	}
 }
@@ -906,7 +906,7 @@ func (h *Handle) destroyState() {
 func (h *Handle) destroyKeymap() {
 	if h.keymap != 0 {
 		args := [1]unsafe.Pointer{unsafe.Pointer(&h.keymap)}
-		_, _ = ffi.CallFunction(&h.cifKeymapUnref, h.fnKeymapUnref, nil, args[:])
+		_, _ = native.Call(&h.cifKeymapUnref, h.fnKeymapUnref, nil, args[:])
 		h.keymap = 0
 	}
 }
@@ -914,7 +914,7 @@ func (h *Handle) destroyKeymap() {
 func (h *Handle) destroyContext() {
 	if h.context != 0 {
 		args := [1]unsafe.Pointer{unsafe.Pointer(&h.context)}
-		_, _ = ffi.CallFunction(&h.cifContextUnref, h.fnContextUnref, nil, args[:])
+		_, _ = native.Call(&h.cifContextUnref, h.fnContextUnref, nil, args[:])
 		h.context = 0
 	}
 }
@@ -932,7 +932,7 @@ func (h *Handle) keymapModGetIndex(name string) int32 {
 		unsafe.Pointer(&h.keymap),
 		unsafe.Pointer(&namePtr),
 	}
-	_, _ = ffi.CallFunction(&h.cifKeymapModGetIndex, h.fnKeymapModGetIndex, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifKeymapModGetIndex, h.fnKeymapModGetIndex, unsafe.Pointer(&result), args[:])
 
 	// XKB_MOD_INVALID = 0xFFFFFFFF -> convert to int32 -1
 	if result == 0xFFFFFFFF {
@@ -955,7 +955,7 @@ func (h *Handle) stateModNameIsActive(name string) int32 {
 		unsafe.Pointer(&namePtr),
 		unsafe.Pointer(&stateType),
 	}
-	_, _ = ffi.CallFunction(&h.cifStateModNameIsActive, h.fnStateModNameIsActive, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifStateModNameIsActive, h.fnStateModNameIsActive, unsafe.Pointer(&result), args[:])
 	return result
 }
 
@@ -967,7 +967,7 @@ func (h *Handle) stateKeyGetLayout(key uint32) uint32 {
 		unsafe.Pointer(&h.state),
 		unsafe.Pointer(&key),
 	}
-	_, _ = ffi.CallFunction(&h.cifStateKeyGetLayout, h.fnStateKeyGetLayout, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifStateKeyGetLayout, h.fnStateKeyGetLayout, unsafe.Pointer(&result), args[:])
 	return result
 }
 
@@ -987,7 +987,7 @@ func (h *Handle) keymapKeyGetSymsByLevel(key, layout, level uint32) (uint32, int
 		unsafe.Pointer(&level),
 		unsafe.Pointer(&symsOut),
 	}
-	_, _ = ffi.CallFunction(&h.cifKeymapKeyGetSymsByLevel, h.fnKeymapKeyGetSymsByLevel, unsafe.Pointer(&count), args[:])
+	_, _ = native.Call(&h.cifKeymapKeyGetSymsByLevel, h.fnKeymapKeyGetSymsByLevel, unsafe.Pointer(&count), args[:])
 
 	if count >= 1 && symsPtr != nil {
 		keysym := *(*uint32)(symsPtr)

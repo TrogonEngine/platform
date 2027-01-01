@@ -103,7 +103,7 @@ type waylandWindow struct {
 	// Keyboard focus tracking
 	keyboardFocused bool
 
-	// XKB keyboard layout support (libxkbcommon.so.0 via goffi).
+	// XKB keyboard layout support (libxkbcommon.so.0 via Trogon Native).
 	// Non-nil when libxkbcommon is available; nil falls back to evdevKeycodeToRune.
 	xkb xkbKeyHandler
 
@@ -1174,7 +1174,7 @@ func (p *waylandPlatform) CreateWindow(config Config) (PlatformWindow, error) {
 
 // initSingleConnection initializes using a single C libwayland connection.
 // Uses Pure Go wire protocol ONLY for registry global discovery, then
-// creates all objects on the C connection via goffi.
+// creates all objects on the C connection via Trogon Native.
 func (p *waylandPlatform) initSingleConnection(config Config) error { //nolint:gocognit,maintidx // Wayland init binds many protocol extensions sequentially
 	// Step 1: Use Pure Go protocol to discover registry globals.
 	// This is lightweight (just reads global names/versions), then we disconnect.
@@ -1562,7 +1562,7 @@ func (p *waylandPlatform) initCSD(w *waylandWindow, config Config) error {
 }
 
 // setupInputCallbacks creates Go-side input callbacks and wires them to
-// the LibwaylandHandle. These callbacks are invoked by goffi from C context.
+// the LibwaylandHandle. These callbacks are invoked by Trogon Native from C context.
 // The seat is the connection's: enter events name the surface of the window
 // they are for, and the events after them go to that window (pointerFocus,
 // keyboardFocus, touchWindows). The keyboard state (xkb, modifiers, repeat)

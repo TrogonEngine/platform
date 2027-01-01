@@ -8,8 +8,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // Errors returned by BlitPixels operations.
@@ -66,44 +66,44 @@ func initCoreGraphics() error {
 func loadCoreGraphics() error {
 	var err error
 
-	cgState.lib, err = ffi.LoadLibrary(
+	cgState.lib, err = native.LoadLibrary(
 		"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	if err != nil {
 		return errors.Join(ErrCoreGraphicsNotLoaded, err)
 	}
 
 	// Resolve symbols
-	cgState.cgColorSpaceCreateDeviceRGB, err = ffi.GetSymbol(
+	cgState.cgColorSpaceCreateDeviceRGB, err = native.GetSymbol(
 		cgState.lib, "CGColorSpaceCreateDeviceRGB")
 	if err != nil {
 		return err
 	}
 
-	cgState.cgColorSpaceRelease, err = ffi.GetSymbol(
+	cgState.cgColorSpaceRelease, err = native.GetSymbol(
 		cgState.lib, "CGColorSpaceRelease")
 	if err != nil {
 		return err
 	}
 
-	cgState.cgBitmapContextCreate, err = ffi.GetSymbol(
+	cgState.cgBitmapContextCreate, err = native.GetSymbol(
 		cgState.lib, "CGBitmapContextCreate")
 	if err != nil {
 		return err
 	}
 
-	cgState.cgBitmapContextCreateImage, err = ffi.GetSymbol(
+	cgState.cgBitmapContextCreateImage, err = native.GetSymbol(
 		cgState.lib, "CGBitmapContextCreateImage")
 	if err != nil {
 		return err
 	}
 
-	cgState.cgContextRelease, err = ffi.GetSymbol(
+	cgState.cgContextRelease, err = native.GetSymbol(
 		cgState.lib, "CGContextRelease")
 	if err != nil {
 		return err
 	}
 
-	cgState.cgImageRelease, err = ffi.GetSymbol(
+	cgState.cgImageRelease, err = native.GetSymbol(
 		cgState.lib, "CGImageRelease")
 	if err != nil {
 		return err
@@ -113,7 +113,7 @@ func loadCoreGraphics() error {
 
 	// CGColorSpaceCreateDeviceRGB() -> CGColorSpaceRef
 	cgState.cifNoArgs = &types.CallInterface{}
-	err = ffi.PrepareCallInterface(cgState.cifNoArgs, types.DefaultCall,
+	err = native.Prepare(cgState.cifNoArgs, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{})
 	if err != nil {
 		return err
@@ -123,7 +123,7 @@ func loadCoreGraphics() error {
 	// CGContextRelease(CGContextRef) -> void
 	// CGImageRelease(CGImageRef) -> void
 	cgState.cifReleasePtr = &types.CallInterface{}
-	err = ffi.PrepareCallInterface(cgState.cifReleasePtr, types.DefaultCall,
+	err = native.Prepare(cgState.cifReleasePtr, types.DefaultCall,
 		types.VoidTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 		})
@@ -135,7 +135,7 @@ func loadCoreGraphics() error {
 	//   size_t bitsPerComponent, size_t bytesPerRow,
 	//   CGColorSpaceRef space, uint32_t bitmapInfo) -> CGContextRef
 	cgState.cifBitmapCtx = &types.CallInterface{}
-	err = ffi.PrepareCallInterface(cgState.cifBitmapCtx, types.DefaultCall,
+	err = native.Prepare(cgState.cifBitmapCtx, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor, // data
 			types.UInt64TypeDescriptor,  // width (size_t = uint64 on 64-bit)
@@ -151,7 +151,7 @@ func loadCoreGraphics() error {
 
 	// CGBitmapContextCreateImage(CGContextRef) -> CGImageRef
 	cgState.cifCreateImage = &types.CallInterface{}
-	err = ffi.PrepareCallInterface(cgState.cifCreateImage, types.DefaultCall,
+	err = native.Prepare(cgState.cifCreateImage, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 		})
@@ -161,7 +161,7 @@ func loadCoreGraphics() error {
 
 	// Create and cache the device RGB color space
 	var csResult uintptr
-	_, err = ffi.CallFunction(cgState.cifNoArgs, cgState.cgColorSpaceCreateDeviceRGB,
+	_, err = native.Call(cgState.cifNoArgs, cgState.cgColorSpaceCreateDeviceRGB,
 		unsafe.Pointer(&csResult), nil)
 	if err != nil || csResult == 0 {
 		return errors.New("darwin: CGColorSpaceCreateDeviceRGB failed")
@@ -206,7 +206,7 @@ func CreateCGImageFromRGBA(pixels []byte, width, height int) (uintptr, error) {
 		unsafe.Pointer(&bitmapInfo),
 	}
 
-	_, err := ffi.CallFunction(cgState.cifBitmapCtx, cgState.cgBitmapContextCreate,
+	_, err := native.Call(cgState.cifBitmapCtx, cgState.cgBitmapContextCreate,
 		unsafe.Pointer(&ctxResult), args[:])
 	if err != nil || ctxResult == 0 {
 		return 0, ErrCGImageCreationFailed
@@ -215,12 +215,12 @@ func CreateCGImageFromRGBA(pixels []byte, width, height int) (uintptr, error) {
 	// Create CGImage from context
 	var imgResult uintptr
 	imgArgs := [1]unsafe.Pointer{unsafe.Pointer(&ctxResult)}
-	_, err = ffi.CallFunction(cgState.cifCreateImage, cgState.cgBitmapContextCreateImage,
+	_, err = native.Call(cgState.cifCreateImage, cgState.cgBitmapContextCreateImage,
 		unsafe.Pointer(&imgResult), imgArgs[:])
 
 	// Release the bitmap context (image retains the data it needs)
 	releaseArgs := [1]unsafe.Pointer{unsafe.Pointer(&ctxResult)}
-	_, _ = ffi.CallFunction(cgState.cifReleasePtr, cgState.cgContextRelease,
+	_, _ = native.Call(cgState.cifReleasePtr, cgState.cgContextRelease,
 		unsafe.Pointer(new(uintptr)), releaseArgs[:])
 
 	if err != nil || imgResult == 0 {
@@ -239,6 +239,6 @@ func ReleaseCGImage(image uintptr) {
 		return
 	}
 	args := [1]unsafe.Pointer{unsafe.Pointer(&image)}
-	_, _ = ffi.CallFunction(cgState.cifReleasePtr, cgState.cgImageRelease,
+	_, _ = native.Call(cgState.cifReleasePtr, cgState.cgImageRelease,
 		unsafe.Pointer(new(uintptr)), args[:])
 }

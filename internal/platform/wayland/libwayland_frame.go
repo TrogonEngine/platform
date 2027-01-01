@@ -18,7 +18,7 @@ package wayland
 //   - Gio (Go): os_wayland.go:1779-1786
 //     lastFrameCallback == nil gate before drawing.
 //
-// Implementation uses C libwayland FFI (goffi) path because our C wl_surface
+// Implementation uses C libwayland FFI (Trogon Native) path because our C wl_surface
 // lives on the C display connection. A Pure Go WlCallback would never receive
 // the compositor's done event dispatched by C libwayland.
 
@@ -30,7 +30,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // FrameCallbackState represents the 3-state machine for frame callback gating.
@@ -59,7 +59,7 @@ var frameCallbackIface struct {
 }
 
 // initFrameCallbackIface constructs the wl_callback interface descriptor
-// and creates the goffi listener once.
+// and creates the Trogon Native listener once.
 func initFrameCallbackIface() {
 	frameCallbackIface.once.Do(func() {
 		nt := uintptr(unsafe.Pointer(&xdg.nullTypes[0]))
@@ -82,8 +82,8 @@ func initFrameCallbackIface() {
 			Events:      uintptr(unsafe.Pointer(&frameCallbackIface.events[0])),
 		}
 
-		// Create goffi callback for the done handler.
-		frameCallbackIface.listener[0] = ffi.NewCallback(frameCallbackDoneCb)
+		// Create Trogon Native callback for the done handler.
+		frameCallbackIface.listener[0] = native.NewCallback(frameCallbackDoneCb)
 	})
 }
 

@@ -1,15 +1,15 @@
 #!/bin/sh
+# trogon-mobile-nocgo-v1
 # Builds a debug APK of a gogpu / Trogon Engine main package for Android
 # arm64 (API 29+), as a NativeActivity app with no Java code.
 #
-#   ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/27.2.12479018 \
+#   ANDROID_HOME=~/Android/Sdk TROGON_GO=/path/to/trogon/go \
 #       examples/android/build-apk.sh [package] [output.apk]
 #
 # package defaults to ./examples/android, output to trogon.apk. Run it from
 # the module root (or any directory where "go build package" works).
 #
-# Needs Go, the NDK (its clang links the c-shared library: Go cannot link
-# one without cgo), and from the SDK a build-tools release (aapt2, zipalign,
+# Needs Trogon Go and SDK build tools (aapt2, zipalign,
 # apksigner) and a platform's android.jar. Optional settings:
 #   APP_ID      application ID (default org.trogonengine.example)
 #   MANIFEST    manifest (default: AndroidManifest.xml next to this script)
@@ -19,6 +19,7 @@
 #               ~/.android/trogon-debug.keystore when unset
 #   KS_PASS     its password (default "android", the debug convention)
 #   LIBMAIN     a libmain.so built already: skips the Go build
+#   TROGON_GO   Go executable selected by Studio (defaults to go on PATH)
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,17 +45,25 @@ mkdir -p "$work/apk/lib/arm64-v8a"
 if [ -n "${LIBMAIN:-}" ]; then
     cp "$LIBMAIN" "$work/apk/lib/arm64-v8a/libmain.so"
 else
-    : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the Android NDK}"
-    host=$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64
-    cc="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android$api-clang"
-    [ -x "$cc" ] || { echo "missing $cc" >&2; exit 1; }
-    # 16 KiB pages: Android 15 devices may use them.
-    CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$cc" \
-        go build -buildmode=c-shared -trimpath \
-        -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' \
-        -o "$work/apk/lib/arm64-v8a/libmain.so" "$pkg"
-    rm -f "$work/apk/lib/arm64-v8a/libmain.h"
+    (
+        export CGO_ENABLED=0 GOOS=android GOARCH=arm64
+        tool=${TROGON_GO:-go}
+        printf 'Android API %s cgo-free c-shared using %s\n' "$api" "$tool"
+        "$tool" env -json GOVERSION GOROOT GOOS GOARCH CGO_ENABLED
+        "$tool" build -buildmode=c-shared -trimpath -tags=trogonshared,trogon_build_release \
+            -ldflags='-s -w -linkmode=internal' \
+            -o "$work/apk/lib/arm64-v8a/libmain.so" "$pkg"
+    )
 fi
+# Apply the same cgo-free contract to prebuilt libraries.
+tool=${TROGON_GO:-go}
+"$tool" version -m "$work/apk/lib/arm64-v8a/libmain.so" > "$work/build-info"
+for setting in CGO_ENABLED=0 GOOS=android GOARCH=arm64 -buildmode=c-shared; do
+    grep -Fqx "$(printf '\tbuild\t%s' "$setting")" "$work/build-info" || {
+        echo "libmain.so must be a cgo-free Android ARM64 Go shared library (missing $setting)" >&2
+        exit 1
+    }
+done
 
 # 2. Manifest and assets: aapt2 compiles the manifest into a resource-only
 #    APK and stores assets/ uncompressed-or-not as it sees fit.

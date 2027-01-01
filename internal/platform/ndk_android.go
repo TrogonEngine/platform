@@ -8,12 +8,12 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // The NDK entry points the Android backend calls, loaded from libandroid.so
-// and liblog.so through goffi: no cgo is involved. Every C pointer is held as
+// and liblog.so through Trogon Native: no cgo is involved. Every C pointer is held as
 // a uintptr; it is never Go memory.
 
 // cfn is one C function and its prepared call interface.
@@ -33,11 +33,11 @@ var (
 )
 
 func (f *cfn) load(lib unsafe.Pointer, ret *types.TypeDescriptor, args ...*types.TypeDescriptor) error {
-	sym, err := ffi.GetSymbol(lib, f.name)
+	sym, err := native.GetSymbol(lib, f.name)
 	if err != nil {
 		return err
 	}
-	if err := ffi.PrepareCallInterface(&f.cif, types.DefaultCall, ret, args); err != nil {
+	if err := native.Prepare(&f.cif, types.DefaultCall, ret, args); err != nil {
 		return fmt.Errorf("%s: %w", f.name, err)
 	}
 	f.sym = sym
@@ -53,7 +53,7 @@ func (f *cfn) call(args ...uintptr) uint64 {
 		avalue[i] = unsafe.Pointer(&args[i])
 	}
 	var ret uint64
-	_, _ = ffi.CallFunction(&f.cif, f.sym, unsafe.Pointer(&ret), avalue[:len(args)])
+	_, _ = native.Call(&f.cif, f.sym, unsafe.Pointer(&ret), avalue[:len(args)])
 	return ret
 }
 
@@ -95,11 +95,11 @@ var ndk ndkFuncs
 
 // loadNDK resolves the NDK functions. It runs once, from the first onCreate.
 func loadNDK() error {
-	android, err := ffi.LoadLibrary("libandroid.so")
+	android, err := native.LoadLibrary("libandroid.so")
 	if err != nil {
 		return err
 	}
-	logLib, err := ffi.LoadLibrary("liblog.so")
+	logLib, err := native.LoadLibrary("liblog.so")
 	if err != nil {
 		return err
 	}
