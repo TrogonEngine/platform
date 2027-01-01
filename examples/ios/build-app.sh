@@ -1,4 +1,5 @@
 #!/bin/sh
+# trogon-mobile-nocgo-v1
 # Builds an iOS .app of a gogpu / Trogon Engine main package, without an
 # Xcode project or gomobile: the Go code as a c-archive, native/main.m linked
 # against it, native/Info.plist and assets/ copied in, then signed. Runs on
@@ -11,6 +12,7 @@
 #   SDK         iphoneos (device, default) or iphonesimulator (Apple
 #               silicon simulator)
 #   MIN_IOS     deployment target (default 15.0)
+#   TROGON_GO   Go executable selected by Studio (defaults to go on PATH)
 #   APP_ID      bundle identifier (default org.trogonengine.example)
 #   APP_NAME    executable and bundle name (default Trogon)
 #   ASSETS      directory copied as assets/ (default: assets/ next to the
@@ -42,14 +44,18 @@ cc=$(xcrun --sdk "$sdk" --find clang)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# 1. The Go code as a static archive. A c-archive runs package initializers
-#    only; TrogonMain (internal/platform/main_export_ios.go) starts main.main
-#    once UIKit finished launching. Go links iOS code only through the
-#    system linker, so cgo is on and CC is Xcode's clang.
-CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC="$cc" \
-    CGO_CFLAGS="-isysroot $sysroot -target $target" \
-    CGO_LDFLAGS="-isysroot $sysroot -target $target" \
-    go build -buildmode=c-archive -trimpath -o "$work/libtrogon.a" "$pkg"
+# 1. Go emits the ARM64 object and its startup function. Xcode's
+# archiver indexes the object for the Objective-C link in step 2.
+(
+    export CGO_ENABLED=0 GOOS=ios GOARCH=arm64
+    tool=${TROGON_GO:-go}
+    ar=$(xcrun --sdk "$sdk" --find ar)
+    printf '%s %s cgo-free c-archive using %s\n' "$sdk" "$target" "$tool"
+    "$tool" env -json GOVERSION GOROOT GOOS GOARCH CGO_ENABLED
+    "$tool" build -buildmode=c-archive -trimpath -tags=trogonios,trogon_build_release \
+        -ldflags="-trogonios=$sdk -trogoniosmin=$min_ios '-extar=$ar'" \
+        -o "$work/libtrogon.a" "$pkg"
+)
 
 # 2. The executable: main.m and the archive, with the frameworks the Go
 #    runtime and the backend use (UIKit, Metal and QuartzCore are opened at

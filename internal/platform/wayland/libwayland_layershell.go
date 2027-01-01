@@ -26,7 +26,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // zwlr_layer_shell_v1 layer values (request get_layer_surface arg "layer").
@@ -177,8 +177,8 @@ func initLayerShellInterfaces() {
 
 func initLayerShellListeners() {
 	layerShellListenersOnce.Do(func() {
-		layerSurfaceListener[0] = ffi.NewCallback(layerSurfaceConfigureCb)
-		layerSurfaceListener[1] = ffi.NewCallback(layerSurfaceClosedCb)
+		layerSurfaceListener[0] = native.NewCallback(layerSurfaceConfigureCb)
+		layerSurfaceListener[1] = native.NewCallback(layerSurfaceClosedCb)
 	})
 }
 

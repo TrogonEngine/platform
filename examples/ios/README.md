@@ -5,9 +5,10 @@ finger, a two-finger tap shows or hides the on-screen keyboard, typed text,
 the lifecycle, the safe area and `assets/hello.txt` are logged. On the
 desktop the same program opens a window.
 
-On a Mac with Xcode, for the simulator (Apple silicon):
+On a Mac with Xcode, select the Trogon Go fork and build for the Apple silicon simulator.
 
 ```sh
+export TROGON_GO=/path/to/trogon-go/trogon/go
 SDK=iphonesimulator examples/ios/build-app.sh ./examples/ios Trogon.app
 xcrun simctl boot "iPhone 15"     # any installed simulator
 xcrun simctl install booted Trogon.app

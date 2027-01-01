@@ -4,7 +4,7 @@ package wayland
 
 // libwayland_input.go — Input events (pointer, keyboard, touch) on C libwayland display.
 //
-// Extends LibwaylandHandle with main surface input handling via goffi callbacks.
+// Extends LibwaylandHandle with main surface input handling via Trogon Native callbacks.
 // Follows the same pattern as libwayland_csd.go (seat binding, pointer callbacks).
 //
 // The CSD code already handles pointer events on decoration subsurfaces.
@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // InputCallbacks holds Go-side callbacks for input events.
@@ -213,10 +213,10 @@ func (h *LibwaylandHandle) DispatchDefaultQueue() error {
 	if h.appQueue != 0 {
 		// Queue-specific prepare_read: only locks for our app queue.
 		prepArgs := [2]unsafe.Pointer{unsafe.Pointer(&h.display), unsafe.Pointer(&h.appQueue)}
-		_, _ = ffi.CallFunction(&h.cifPrepareReadQ, h.fnPrepareReadQueue, unsafe.Pointer(&prepResult), prepArgs[:])
+		_, _ = native.Call(&h.cifPrepareReadQ, h.fnPrepareReadQueue, unsafe.Pointer(&prepResult), prepArgs[:])
 	} else {
 		// Fallback: no app queue (should not happen in normal operation).
-		_, _ = ffi.CallFunction(&h.cifPrepareRead, h.fnPrepareRead, unsafe.Pointer(&prepResult), dispArgs[:])
+		_, _ = native.Call(&h.cifPrepareRead, h.fnPrepareRead, unsafe.Pointer(&prepResult), dispArgs[:])
 	}
 
 	if prepResult == 0 {
@@ -224,11 +224,11 @@ func (h *LibwaylandHandle) DispatchDefaultQueue() error {
 		fd := h.getDisplayFD()
 		if fd >= 0 && socketHasData(fd) {
 			var readResult int32
-			_, _ = ffi.CallFunction(&h.cifReadEvents, h.fnReadEvents, unsafe.Pointer(&readResult), dispArgs[:])
+			_, _ = native.Call(&h.cifReadEvents, h.fnReadEvents, unsafe.Pointer(&readResult), dispArgs[:])
 		} else {
 			// No data — cancel read lock.
 			// wl_display_cancel_read is NOT queue-specific (cancels the global read lock).
-			_, _ = ffi.CallFunction(&h.cifPrepareRead, h.fnCancelRead, nil, dispArgs[:])
+			_, _ = native.Call(&h.cifPrepareRead, h.fnCancelRead, nil, dispArgs[:])
 		}
 	}
 
@@ -236,9 +236,9 @@ func (h *LibwaylandHandle) DispatchDefaultQueue() error {
 	var dispResult int32
 	if h.appQueue != 0 {
 		queueArgs := [2]unsafe.Pointer{unsafe.Pointer(&h.display), unsafe.Pointer(&h.appQueue)}
-		_, _ = ffi.CallFunction(&h.cifDispatchQP, h.fnDispatchQueueP, unsafe.Pointer(&dispResult), queueArgs[:])
+		_, _ = native.Call(&h.cifDispatchQP, h.fnDispatchQueueP, unsafe.Pointer(&dispResult), queueArgs[:])
 	} else {
-		_, _ = ffi.CallFunction(&h.cifDispatchP, h.fnDispatchPend, unsafe.Pointer(&dispResult), dispArgs[:])
+		_, _ = native.Call(&h.cifDispatchP, h.fnDispatchPend, unsafe.Pointer(&dispResult), dispArgs[:])
 	}
 
 	return nil
@@ -286,8 +286,8 @@ var (
 
 func initInputSeatListeners() {
 	inputSeatOnce.Do(func() {
-		inputSeatListener[0] = ffi.NewCallback(inputSeatCapabilitiesCb)
-		inputSeatListener[1] = ffi.NewCallback(inputSeatNameCb)
+		inputSeatListener[0] = native.NewCallback(inputSeatCapabilitiesCb)
+		inputSeatListener[1] = native.NewCallback(inputSeatNameCb)
 	})
 }
 
@@ -312,16 +312,16 @@ var (
 
 func initInputPointerListeners() {
 	inputPointerOnce.Do(func() {
-		inputPointerListener[0] = ffi.NewCallback(inputPointerEnterCb)
-		inputPointerListener[1] = ffi.NewCallback(inputPointerLeaveCb)
-		inputPointerListener[2] = ffi.NewCallback(inputPointerMotionCb)
-		inputPointerListener[3] = ffi.NewCallback(inputPointerButtonCb)
-		inputPointerListener[4] = ffi.NewCallback(inputPointerAxisCb)
-		inputPointerListener[5] = ffi.NewCallback(inputPointerFrameCb)
-		inputPointerListener[6] = ffi.NewCallback(inputPointerAxisSourceCb)
-		inputPointerListener[7] = ffi.NewCallback(inputPointerAxisStopCb)
-		inputPointerListener[8] = ffi.NewCallback(inputPointerAxisDiscreteCb)
-		inputPointerListener[9] = ffi.NewCallback(inputPointerAxisValue120Cb)
+		inputPointerListener[0] = native.NewCallback(inputPointerEnterCb)
+		inputPointerListener[1] = native.NewCallback(inputPointerLeaveCb)
+		inputPointerListener[2] = native.NewCallback(inputPointerMotionCb)
+		inputPointerListener[3] = native.NewCallback(inputPointerButtonCb)
+		inputPointerListener[4] = native.NewCallback(inputPointerAxisCb)
+		inputPointerListener[5] = native.NewCallback(inputPointerFrameCb)
+		inputPointerListener[6] = native.NewCallback(inputPointerAxisSourceCb)
+		inputPointerListener[7] = native.NewCallback(inputPointerAxisStopCb)
+		inputPointerListener[8] = native.NewCallback(inputPointerAxisDiscreteCb)
+		inputPointerListener[9] = native.NewCallback(inputPointerAxisValue120Cb)
 	})
 }
 
@@ -433,12 +433,12 @@ var (
 
 func initInputKeyboardListeners() {
 	inputKeyboardOnce.Do(func() {
-		inputKeyboardListener[0] = ffi.NewCallback(inputKeyboardKeymapCb)
-		inputKeyboardListener[1] = ffi.NewCallback(inputKeyboardEnterCb)
-		inputKeyboardListener[2] = ffi.NewCallback(inputKeyboardLeaveCb)
-		inputKeyboardListener[3] = ffi.NewCallback(inputKeyboardKeyCb)
-		inputKeyboardListener[4] = ffi.NewCallback(inputKeyboardModifiersCb)
-		inputKeyboardListener[5] = ffi.NewCallback(inputKeyboardRepeatInfoCb)
+		inputKeyboardListener[0] = native.NewCallback(inputKeyboardKeymapCb)
+		inputKeyboardListener[1] = native.NewCallback(inputKeyboardEnterCb)
+		inputKeyboardListener[2] = native.NewCallback(inputKeyboardLeaveCb)
+		inputKeyboardListener[3] = native.NewCallback(inputKeyboardKeyCb)
+		inputKeyboardListener[4] = native.NewCallback(inputKeyboardModifiersCb)
+		inputKeyboardListener[5] = native.NewCallback(inputKeyboardRepeatInfoCb)
 	})
 }
 
@@ -533,13 +533,13 @@ var (
 
 func initInputTouchListeners() {
 	inputTouchOnce.Do(func() {
-		inputTouchListener[0] = ffi.NewCallback(inputTouchDownCb)
-		inputTouchListener[1] = ffi.NewCallback(inputTouchUpCb)
-		inputTouchListener[2] = ffi.NewCallback(inputTouchMotionCb)
-		inputTouchListener[3] = ffi.NewCallback(inputTouchFrameCb)
-		inputTouchListener[4] = ffi.NewCallback(inputTouchCancelCb)
-		inputTouchListener[5] = ffi.NewCallback(inputTouchShapeCb)
-		inputTouchListener[6] = ffi.NewCallback(inputTouchOrientationCb)
+		inputTouchListener[0] = native.NewCallback(inputTouchDownCb)
+		inputTouchListener[1] = native.NewCallback(inputTouchUpCb)
+		inputTouchListener[2] = native.NewCallback(inputTouchMotionCb)
+		inputTouchListener[3] = native.NewCallback(inputTouchFrameCb)
+		inputTouchListener[4] = native.NewCallback(inputTouchCancelCb)
+		inputTouchListener[5] = native.NewCallback(inputTouchShapeCb)
+		inputTouchListener[6] = native.NewCallback(inputTouchOrientationCb)
 	})
 }
 
@@ -609,10 +609,10 @@ var (
 
 func initInputToplevelListeners() {
 	inputToplevelOnce.Do(func() {
-		inputToplevelListener[0] = ffi.NewCallback(inputToplevelConfigureCb)
-		inputToplevelListener[1] = ffi.NewCallback(inputToplevelCloseCb)
-		inputToplevelListener[2] = ffi.NewCallback(inputToplevelConfigureBoundsCb)
-		inputToplevelListener[3] = ffi.NewCallback(inputToplevelWmCapabilitiesCb)
+		inputToplevelListener[0] = native.NewCallback(inputToplevelConfigureCb)
+		inputToplevelListener[1] = native.NewCallback(inputToplevelCloseCb)
+		inputToplevelListener[2] = native.NewCallback(inputToplevelConfigureBoundsCb)
+		inputToplevelListener[3] = native.NewCallback(inputToplevelWmCapabilitiesCb)
 	})
 }
 

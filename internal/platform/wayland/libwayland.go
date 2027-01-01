@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
 	"golang.org/x/sys/unix"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // wlMethodDestroy is the Wayland protocol method name for wl_proxy_destroy.
@@ -24,14 +24,14 @@ const wlMethodDestroy = "destroy"
 // Our pure Go Wayland speaks wire protocol directly and doesn't have C structs.
 //
 // This follows the same pattern as x11/platform.go's xlibHandle: load the shared library
-// via goffi, call minimal functions to get C pointers, use them for Vulkan only.
+// via Trogon Native, call minimal functions to get C pointers, use them for Vulkan only.
 //
 // Unlike X11 (where Window IDs are server-side and shared across connections), Wayland
 // surfaces are client-side proxies, so we must create the surface on the C connection too.
 //
 // Key design: Global names from the pure Go Wayland registry are used to bind
 // compositor and xdg_wm_base on the C connection. The xdg-shell role (xdg_surface +
-// xdg_toplevel) is set up with goffi callbacks for configure/ping events.
+// xdg_toplevel) is set up with Trogon Native callbacks for configure/ping events.
 // Callbacks are safe here because wl_display_roundtrip is called from Go — the
 // callback fires on the same Go-managed thread (G is already loaded).
 type LibwaylandHandle struct {
@@ -281,7 +281,7 @@ type libwlCalls struct {
 	keyboardInterface      unsafe.Pointer // &wl_keyboard_interface
 	touchInterface         unsafe.Pointer // &wl_touch_interface
 
-	// Call interfaces (goffi call descriptors, prepared once)
+	// Call interfaces (Trogon Native call descriptors, prepared once)
 	cifConnect        types.CallInterface
 	cifDisconn        types.CallInterface
 	cifFlush          types.CallInterface
@@ -332,7 +332,7 @@ func OpenLibwayland(compositorName, compositorVersion, xdgWmBaseName, xdgWmBaseV
 	h := &LibwaylandHandle{}
 
 	// Step 1: Load library
-	lib, err := ffi.LoadLibrary("libwayland-client.so.0")
+	lib, err := native.LoadLibrary("libwayland-client.so.0")
 	if err != nil {
 		return nil, fmt.Errorf("wayland: failed to load libwayland-client.so.0: %w", err)
 	}
@@ -352,7 +352,7 @@ func OpenLibwayland(compositorName, compositorVersion, xdgWmBaseName, xdgWmBaseV
 	var displayArg uintptr // NULL = use WAYLAND_DISPLAY env
 	var display uintptr
 	connectArgs := [1]unsafe.Pointer{unsafe.Pointer(&displayArg)}
-	_, _ = ffi.CallFunction(&h.cifConnect, h.fnDisplayConnect, unsafe.Pointer(&display), connectArgs[:])
+	_, _ = native.Call(&h.cifConnect, h.fnDisplayConnect, unsafe.Pointer(&display), connectArgs[:])
 	if display == 0 {
 		return nil, fmt.Errorf("wayland: wl_display_connect(NULL) returned NULL")
 	}
@@ -365,7 +365,7 @@ func OpenLibwayland(compositorName, compositorVersion, xdgWmBaseName, xdgWmBaseV
 	// ADR-041 Phase 4).
 	var appQueue uintptr
 	queueArgs := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-	_, _ = ffi.CallFunction(&h.cifCreateQueue, h.fnCreateQueue, unsafe.Pointer(&appQueue), queueArgs[:])
+	_, _ = native.Call(&h.cifCreateQueue, h.fnCreateQueue, unsafe.Pointer(&appQueue), queueArgs[:])
 	if appQueue == 0 {
 		h.disconnectDisplay()
 		return nil, fmt.Errorf("wayland: wl_display_create_queue returned NULL")
@@ -379,7 +379,7 @@ func OpenLibwayland(compositorName, compositorVersion, xdgWmBaseName, xdgWmBaseV
 	// → all registry.bind results on appQueue → all child objects on appQueue.
 	var displayWrapper uintptr
 	wrapperArgs := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-	_, _ = ffi.CallFunction(&h.cifCreateWrapper, h.fnCreateWrapper, unsafe.Pointer(&displayWrapper), wrapperArgs[:])
+	_, _ = native.Call(&h.cifCreateWrapper, h.fnCreateWrapper, unsafe.Pointer(&displayWrapper), wrapperArgs[:])
 	if displayWrapper == 0 {
 		h.destroyAppQueue()
 		h.disconnectDisplay()
@@ -387,7 +387,7 @@ func OpenLibwayland(compositorName, compositorVersion, xdgWmBaseName, xdgWmBaseV
 	}
 	// Assign the wrapper to our app queue — children inherit this queue.
 	setQArgs := [2]unsafe.Pointer{unsafe.Pointer(&displayWrapper), unsafe.Pointer(&appQueue)}
-	_, _ = ffi.CallFunction(&h.cifSetQueue, h.fnProxySetQueue, nil, setQArgs[:])
+	_, _ = native.Call(&h.cifSetQueue, h.fnProxySetQueue, nil, setQArgs[:])
 
 	// Step 5: Get registry THROUGH the wrapper so it inherits appQueue.
 	// Opcode 1 = wl_display::get_registry. Arg: one new_id (NULL placeholder).
@@ -395,7 +395,7 @@ func OpenLibwayland(compositorName, compositorVersion, xdgWmBaseName, xdgWmBaseV
 
 	// Destroy the wrapper — child objects (registry) retain the queue assignment.
 	destroyWrapperArgs := [1]unsafe.Pointer{unsafe.Pointer(&displayWrapper)}
-	_, _ = ffi.CallFunction(&h.cifWrapperDestroy, h.fnWrapperDestroy, nil, destroyWrapperArgs[:])
+	_, _ = native.Call(&h.cifWrapperDestroy, h.fnWrapperDestroy, nil, destroyWrapperArgs[:])
 
 	if err != nil {
 		h.destroyAppQueue()
@@ -624,7 +624,7 @@ func (h *LibwaylandHandle) resolveSymbols() error {
 	}
 
 	for _, s := range syms {
-		sym, err := ffi.GetSymbol(h.lib, s.name)
+		sym, err := native.GetSymbol(h.lib, s.name)
 		if err != nil {
 			return fmt.Errorf("wayland: symbol %s not found: %w", s.name, err)
 		}
@@ -656,7 +656,7 @@ func (h *LibwaylandHandle) resolveSymbols() error {
 	}
 
 	for _, s := range datasyms {
-		sym, err := ffi.GetSymbol(h.lib, s.name)
+		sym, err := native.GetSymbol(h.lib, s.name)
 		if err != nil {
 			return fmt.Errorf("wayland: symbol %s not found: %w", s.name, err)
 		}
@@ -669,7 +669,7 @@ func (h *LibwaylandHandle) resolveSymbols() error {
 	return nil
 }
 
-// prepareCIFs prepares goffi call interfaces for each function signature.
+// prepareCIFs prepares Trogon Native call interfaces for each function signature.
 func (h *LibwaylandHandle) prepareCIFs() error {
 	ptr := types.PointerTypeDescriptor
 	i32 := types.SInt32TypeDescriptor
@@ -723,7 +723,7 @@ func (h *LibwaylandHandle) prepareCIFs() error {
 	}
 
 	for _, d := range cifDefs {
-		if err := ffi.PrepareCallInterface(d.cif, types.DefaultCall, d.ret, d.args); err != nil {
+		if err := native.Prepare(d.cif, types.DefaultCall, d.ret, d.args); err != nil {
 			return fmt.Errorf("wayland: failed to prepare CIF %s: %w", d.name, err)
 		}
 	}
@@ -747,7 +747,7 @@ func (h *LibwaylandHandle) marshalConstructor(proxy uintptr, opcode uint32, ifac
 		unsafe.Pointer(&argPtr),
 		unsafe.Pointer(&ifaceAddr),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return 0, fmt.Errorf("wl_proxy_marshal_array_constructor returned NULL (opcode %d)", opcode)
 	}
@@ -786,7 +786,7 @@ func (h *LibwaylandHandle) registryBind(name uint32, iface unsafe.Pointer, versi
 		unsafe.Pointer(&ifaceAddr),
 		unsafe.Pointer(&version),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshalV, h.fnProxyMarshalV, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifMarshalV, h.fnProxyMarshalV, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return 0, fmt.Errorf("registry bind failed for global %d version %d", name, version)
 	}
@@ -820,7 +820,7 @@ func (e *FlushError) IsFatal() bool {
 func (h *LibwaylandHandle) flush() error {
 	var result int32
 	args := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-	errno, _ := ffi.CallFunction(&h.cifFlush, h.fnDisplayFlush, unsafe.Pointer(&result), args[:])
+	errno, _ := native.Call(&h.cifFlush, h.fnDisplayFlush, unsafe.Pointer(&result), args[:])
 	if result < 0 {
 		return &FlushError{Errno: errno}
 	}
@@ -863,7 +863,7 @@ func (h *LibwaylandHandle) proxyDestroy(proxy uintptr) {
 		return
 	}
 	args := [1]unsafe.Pointer{unsafe.Pointer(&proxy)}
-	_, _ = ffi.CallFunction(&h.cifDestroy, h.fnProxyDestroy, nil, args[:])
+	_, _ = native.Call(&h.cifDestroy, h.fnProxyDestroy, nil, args[:])
 }
 
 // destroyAppQueue destroys the app event queue.
@@ -872,7 +872,7 @@ func (h *LibwaylandHandle) destroyAppQueue() {
 		return
 	}
 	args := [1]unsafe.Pointer{unsafe.Pointer(&h.appQueue)}
-	_, _ = ffi.CallFunction(&h.cifDestroyQueue, h.fnDestroyQueue, nil, args[:])
+	_, _ = native.Call(&h.cifDestroyQueue, h.fnDestroyQueue, nil, args[:])
 	h.appQueue = 0
 }
 
@@ -882,7 +882,7 @@ func (h *LibwaylandHandle) disconnectDisplay() {
 		return
 	}
 	args := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-	_, _ = ffi.CallFunction(&h.cifDisconn, h.fnDisplayDisconn, nil, args[:])
+	_, _ = native.Call(&h.cifDisconn, h.fnDisplayDisconn, nil, args[:])
 	h.display = 0
 }
 

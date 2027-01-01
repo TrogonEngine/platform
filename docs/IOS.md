@@ -8,9 +8,8 @@ been built with Xcode, nor run on a simulator or a device yet: see
 
 ## How it starts
 
-Go links iOS programs only through the system linker, so every iOS build has
-cgo on and uses Xcode's clang. The app's Go code is built with
-`-buildmode=c-archive` and linked into the app's executable with a two-line
+Trogon Go produces a cgo-disabled ARM64 archive with `-buildmode=c-archive`.
+Xcode links it with Apple frameworks and a two-line
 Objective-C `main` (`examples/ios/native/main.m`):
 
 ```objc
@@ -33,19 +32,14 @@ expected to quit themselves).
 The app delegate lifecycle is used, not scenes: the Info.plist has no
 `UIApplicationSceneManifest`.
 
-### Which files use cgo
+### Native entry point
 
-Only `internal/platform/main_export_ios.go` (build constraint `ios && cgo`).
-It holds no C code: `import "C"` is there for `//export TrogonMain`, since Go
-exports a C symbol only through cgo, and an Objective-C `main` has to call
-into the archive. With cgo on, the Go runtime's `runtime/cgo` is linked in
-too, as in any iOS build. Everything else (UIKit, Foundation, QuartzCore,
-`UIApplicationMain` itself) goes through the Objective-C runtime and C calls
-with goffi, as the macOS backend does with AppKit. The Android backend has
-the same shape: one cgo file for the entry point, `activity_export_android.go`.
-
-`GOOS=ios go build` of the library packages works with `CGO_ENABLED=0` (the
-export file is left out); only the app's link needs cgo and Xcode.
+The platform registers the app handler from `internal/platform/main_export_ios.go`.
+The fork's `runtime/trogonios` package provides the Mach-O constructor and
+`TrogonMain` entry. The constructor starts Go on a pthread. The entry waits
+for registration and package initialization before calling the handler on
+the original main thread. The SDK uses Trogon Native's cgo-free thread hooks,
+Objective-C calls and callbacks.
 
 ## What the backend does
 
@@ -90,7 +84,7 @@ export file is left out); only the app's link needs cgo and Xcode.
 ### With the script (no Xcode project)
 
 `examples/ios/build-app.sh` builds an `.app` from any main package on a Mac
-with Xcode installed:
+with Xcode installed. Set `TROGON_GO` to the fork wrapper.
 
 ```sh
 # Simulator (Apple silicon):
@@ -107,12 +101,11 @@ xcrun devicectl device install app --device <device-id> Trogon.app
 
 The steps:
 
-1. `CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC=$(xcrun --sdk iphoneos -f clang)
-   CGO_CFLAGS/CGO_LDFLAGS="-isysroot <sdk> -target arm64-apple-ios15.0"
-   go build -buildmode=c-archive -o libtrogon.a <package>`. For the
-   simulator the SDK is `iphonesimulator` and the target
-   `arm64-apple-ios15.0-simulator`; the Go linker takes the platform from
-   the C objects.
+1. Build with `CGO_ENABLED=0 GOOS=ios GOARCH=arm64`, the Trogon Go wrapper,
+   `-buildmode=c-archive` and `-tags=trogonios,trogon_build_release`. Pass
+   `-trogonios=iphoneos` or `-trogonios=iphonesimulator` and
+   `-trogoniosmin=15.0` to the linker. The script selects the Xcode archiver
+   with `-extar`. Use separate archives for the two platforms.
 2. `clang -target ... -fobjc-arc native/main.m libtrogon.a -framework UIKit
    -framework Foundation -framework QuartzCore -framework Metal -framework
    CoreFoundation -framework Security -lresolv -o Trogon.app/Trogon`.
@@ -142,18 +135,11 @@ The steps:
 
 On Linux, without macOS or Xcode:
 
-- `GOOS=ios GOARCH=arm64 CGO_ENABLED=0 go build` of every library package.
-  `go vet` itself refuses `GOOS=ios` without cgo (it builds test mains,
-  which need the external linker), so the vet analyzers ran through a
-  `go/packages` driver over the library packages: clean.
-- `GOOS=ios GOARCH=arm64 CGO_ENABLED=1` with clang targeting
-  `arm64-apple-ios15.0` and stub C headers standing in for the SDK: the vet
-  analyzers (cgocall included) pass on `internal/platform` with the export
-  file, and `go build -buildmode=c-archive ./examples/ios` produces an
-  archive whose objects are Mach-O arm64 for iOS 15.0 with `_TrogonMain`
-  exported. That archive is not usable: the stubs are not the SDK.
-- Linux, Windows, macOS (arm64 and amd64), Android and js/wasm builds and
-  `go vet` are unchanged; `go test ./...` passes on Linux.
+- The fork's `trogon/verify-mobile` builds the device and simulator archives,
+  audits dependencies and verifies the deployment target, platform, startup
+  function and `_TrogonMain` symbol. Neither build uses a C compiler.
+- Both archives linked to `native/main.m` in a Linux smoke test using LLD
+  with Apple framework and system symbols unresolved. A full link requires Xcode.
 - Host tests cover the lifecycle state machine (cold start, interruptions,
   background round trips, background launch, termination), the surface
   handover and its timeout, touch IDs (reuse, primary hand-over, cancel),
@@ -163,18 +149,13 @@ On Linux, without macOS or Xcode:
 Not verified, in rough order of risk:
 
 - Nothing has run. Every UIKit call, the class registration (`+layerClass`
-  on the metaclass, `UIKeyInput` adoption), goffi callbacks nested inside
+  on the metaclass, `UIKeyInput` adoption), Trogon Native callbacks nested inside
   `UIApplicationMain` on the main thread, and the c-archive start (`main.main`
   through `go:linkname`) are untested.
-- The gpu module's Metal backend sends a few macOS-only messages
-  (`setDisplaySyncEnabled:`, `isLowPower`, `isHeadless`, `isRemovable`,
-  `isDepth24Stencil8PixelFormatSupported`); on iOS each raises an exception.
-  A gpu change prepared on branch `feat/ios-metal` (not merged) guards them
-  with `respondsToSelector:` and maps `GOOS=ios` to the Metal layer target.
-  Until a gpu release with it is pinned here, the renderer most likely aborts on iOS when it enumerates
-  adapters or configures the surface.
+- The local GPU checkout guards macOS-only selectors with `respondsToSelector:`.
+  Verify adapter enumeration and the first Metal frame on iOS.
 - Whether `dlopen` of `/System/Library/Frameworks/...` by absolute path, as
-  goffi does, passes App Store review.
+  Trogon Native does, passes App Store review.
 - The `sound` package's darwin backend on iOS (no audio session setup).
 
 ## Not done yet

@@ -17,26 +17,9 @@ program: `App.Run` waits for the first native window, builds the renderer on
 it and runs the loop. When `main` returns, the activity is finished and the
 process exits, as a desktop program does.
 
-### Why there is one cgo file
+### Native entry point
 
-Everything that calls the NDK goes through goffi: `libandroid.so` and
-`liblog.so` are opened at run time, and the activity callbacks are goffi
-callbacks (AAPCS64 trampolines, which work on Android arm64 in both cgo
-modes). The entry point is the exception. `internal/platform/activity_export_android.go`
-exports `ANativeActivity_onCreate` with cgo. It holds no C code. Without
-cgo, none of the ways out works:
-
-- Go exports a C symbol only through cgo (`//export`); the
-  `//go:cgo_export_dynamic` directive is refused outside cgo-generated files.
-- `cmd/link` cannot link a c-shared library itself: `-buildmode=c-shared`
-  requires external linking, and the go command refuses that without cgo
-  ("requires external (cgo) linking, but cgo is not enabled").
-- An executable cannot be what NativeActivity loads, and a separate process
-  cannot draw on the activity's window.
-
-So building an APK needs the NDK's clang as `CC`. `GOOS=android GOARCH=arm64
-go build ./...` with cgo off still builds and vets everything (the export
-file is left out); only the APK build needs the NDK.
+Trogon Go builds the ARM64 library with `CGO_ENABLED=0`, `-tags=trogonshared,trogon_build_release` and `-buildmode=c-shared`. The internal linker exports `ANativeActivity_onCreate` and the fork starts Go on a pthread. The [platform handler](../internal/platform/activity_export_android.go) registers during package initialization. Trogon Native uses Go and assembly to open `libandroid.so` and `liblog.so` and register activity callbacks.
 
 ## What the backend does
 
@@ -68,29 +51,26 @@ The [example](../examples/android/main.go) changes the clear color with a finger
 `examples/android/build-apk.sh` builds a debug APK from any main package:
 
 ```sh
-ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/<version> \
+ANDROID_HOME=~/Android/Sdk TROGON_GO=/path/to/trogon-go/trogon/go \
     examples/android/build-apk.sh ./examples/android trogon.apk
 adb install -r trogon.apk
 adb logcat -s trogon Go
 ```
 
-It needs Go, the NDK (r26 or later), an SDK build-tools release (`aapt2`,
+The build needs Trogon Go, Java, an SDK build-tools release (`aapt2`,
 `zipalign`, `apksigner`), a platform's `android.jar` and `zip`. The steps:
 
-1. `CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC=<ndk>/aarch64-linux-android29-clang go build -buildmode=c-shared -o lib/arm64-v8a/libmain.so`,
-   linked for 16 KiB pages (`-Wl,-z,max-page-size=16384`).
+1. Build `lib/arm64-v8a/libmain.so` with the internal linker and verify the Go build metadata. A prebuilt `LIBMAIN` must also be a cgo-disabled Android ARM64 shared library.
 2. `aapt2 link` compiles `examples/android/AndroidManifest.xml` (package name
    from `APP_ID`) and packs `assets/`.
 3. `zip` adds `lib/`, `zipalign -P 16` aligns, `apksigner` signs with a
    debug keystore it makes when `KEYSTORE` is unset.
 
-Steps 2 and 3 were run on this machine with a stand-in `libmain.so` and gave a
-valid, signed APK (`aapt2 dump badging` reads NativeActivity, `native-code:
-arm64-v8a`). Step 1 is untested: there was no NDK.
+Studio exported the example with SDK build tools 37.0.0 and no NDK. The debug APK passed signature, asset and alignment checks. ARM64 device testing remains open.
 
 ## Not done yet
 
-- Running on a device or an emulator: the whole runtime path (goffi
+- Running on a device or an emulator: the whole runtime path (Trogon Native
   callbacks on the Java thread, input looper, surface handover) is untested.
 - Text input: native code gets no keyboard layout and no `InputConnection`,
   so soft-keyboard text beyond ASCII, composition and `ACTION_MULTIPLE`

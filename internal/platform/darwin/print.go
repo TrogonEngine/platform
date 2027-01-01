@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 var (
@@ -49,7 +49,7 @@ func initPDFKit() error {
 			pdfKitState.err = err
 			return
 		}
-		pdfKitState.lib, pdfKitState.err = ffi.LoadLibrary(
+		pdfKitState.lib, pdfKitState.err = native.LoadLibrary(
 			"/System/Library/Frameworks/PDFKit.framework/PDFKit")
 	})
 	return pdfKitState.err
@@ -87,7 +87,7 @@ func initPrintDelegate() error {
 			return
 		}
 		didRun := RegisterSelector("gogpuPrintOperationDidRun:success:contextInfo:")
-		imp := ffi.NewCallback(func(_self, _sel, _operation, success, contextInfo uintptr) uintptr {
+		imp := native.NewCallback(func(_self, _sel, _operation, success, contextInfo uintptr) uintptr {
 			value, ok := printDelegateState.callbacks.LoadAndDelete(contextInfo)
 			if !ok {
 				return 0

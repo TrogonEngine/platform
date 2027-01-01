@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run from the platform module. Native entry points need the NDK or Xcode.
+# Run from the platform module. The fork checks native entry points in trogon/verify-mobile.
 set -eu
 export CGO_ENABLED=0
 go test . ./internal/gamepad ./internal/platform ./internal/platform/android ./internal/platform/ios \

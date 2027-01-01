@@ -5,7 +5,7 @@ package darwin
 import (
 	"sync"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 const roleServices = "services"
@@ -404,7 +404,7 @@ func ensureAppDelegate() {
 		if cls == 0 {
 			return
 		}
-		dispatchMenuAction := ffi.NewCallback(func(self, sel, sender uintptr) uintptr {
+		dispatchMenuAction := native.NewCallback(func(self, sel, sender uintptr) uintptr {
 			fn := getMenuItemAction(ID(sender))
 			if fn != nil {
 				fn()

@@ -5,7 +5,7 @@ package darwin
 import (
 	"sync"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 var (
@@ -36,7 +36,7 @@ func registerWindowDelegateClass() (Class, error) {
 		return 0, ErrClassNotFound
 	}
 
-	shouldCloseIMP := ffi.NewCallback(
+	shouldCloseIMP := native.NewCallback(
 		func(self, sel, sender uintptr) uintptr {
 			win := getWindowFromDelegate(ID(self))
 
@@ -55,7 +55,7 @@ func registerWindowDelegateClass() (Class, error) {
 	// a different backing scale factor (e.g. Retina ↔ 1× transition).
 	// Signal the per-window channel and wake the event loop so that the
 	// physical-size check in pollEvents/checkResize runs promptly.
-	screenChangedIMP := ffi.NewCallback(
+	screenChangedIMP := native.NewCallback(
 		func(self, sel, notification uintptr) uintptr {
 			win := getWindowFromDelegate(ID(self))
 			if win != nil {
@@ -75,7 +75,7 @@ func registerWindowDelegateClass() (Class, error) {
 	// blocked. Only invoke the hook while InLiveResize is true — this limits
 	// the render trigger to user-drag resize and avoids spurious calls during
 	// programmatic frame changes and window setup.
-	didResizeIMP := ffi.NewCallback(
+	didResizeIMP := native.NewCallback(
 		func(self, sel, notification uintptr) uintptr {
 			if win := getWindowFromDelegate(ID(self)); win != nil && win.InLiveResize() {
 				if hook := win.liveResizeHookValue(); hook != nil {
@@ -90,7 +90,7 @@ func registerWindowDelegateClass() (Class, error) {
 	// windowWillStartLiveResize: fires when the user begins dragging a resize handle.
 	// Mark the window as in-resize so the app-level event filter can suppress
 	// intermediate resize events until the user releases the mouse.
-	willStartLiveResizeIMP := ffi.NewCallback(
+	willStartLiveResizeIMP := native.NewCallback(
 		func(self, sel, notification uintptr) uintptr {
 			if win := getWindowFromDelegate(ID(self)); win != nil {
 				win.StartLiveResize()
@@ -102,7 +102,7 @@ func registerWindowDelegateClass() (Class, error) {
 
 	// windowDidEndLiveResize: fires when the user releases the resize handle.
 	// Clear the flag and wake the event loop so a final EventResize is emitted.
-	didEndLiveResizeIMP := ffi.NewCallback(
+	didEndLiveResizeIMP := native.NewCallback(
 		func(self, sel, notification uintptr) uintptr {
 			if win := getWindowFromDelegate(ID(self)); win != nil {
 				win.EndLiveResize()
@@ -114,7 +114,7 @@ func registerWindowDelegateClass() (Class, error) {
 
 	// windowDidExitFullScreen: finishes a FullScreenOn that left fullscreen
 	// on another screen first.
-	didExitFullScreenIMP := ffi.NewCallback(
+	didExitFullScreenIMP := native.NewCallback(
 		func(self, sel, notification uintptr) uintptr {
 			if win := getWindowFromDelegate(ID(self)); win != nil {
 				win.didExitFullScreen()

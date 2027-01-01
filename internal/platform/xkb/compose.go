@@ -8,8 +8,8 @@ import (
 	"os"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // xkbcommon compose constants.
@@ -76,7 +76,7 @@ func (h *Handle) initCompose() {
 		{"xkb_compose_state_get_utf8", &h.fnComposeStateGetUtf8},
 	}
 	for _, s := range symbols {
-		sym, err := ffi.GetSymbol(h.lib, s.name)
+		sym, err := native.GetSymbol(h.lib, s.name)
 		if err != nil || sym == nil {
 			slog.Debug("xkbcommon: compose symbol not found, dead keys type nothing", "name", s.name, "err", err)
 			return
@@ -109,7 +109,7 @@ func (h *Handle) initCompose() {
 func (h *Handle) destroyCompose() {
 	if h.composeState != 0 {
 		args := [1]unsafe.Pointer{unsafe.Pointer(&h.composeState)}
-		_, _ = ffi.CallFunction(&h.cifComposeStateUnref, h.fnComposeStateUnref, nil, args[:])
+		_, _ = native.Call(&h.cifComposeStateUnref, h.fnComposeStateUnref, nil, args[:])
 		h.composeState = 0
 	}
 }
@@ -153,7 +153,7 @@ func (h *Handle) prepareComposeCIFs() error {
 		{"compose_state_get_utf8", &h.cifComposeStateGetUtf8, i32, []*types.TypeDescriptor{ptr, ptr, types.UInt64TypeDescriptor}},
 	}
 	for _, d := range cifDefs {
-		if err := ffi.PrepareCallInterface(d.cif, types.DefaultCall, d.ret, d.args); err != nil {
+		if err := native.Prepare(d.cif, types.DefaultCall, d.ret, d.args); err != nil {
 			return fmt.Errorf("xkbcommon: failed to prepare CIF %s: %w", d.name, err)
 		}
 	}
@@ -174,14 +174,14 @@ func (h *Handle) composeTableNewFromLocale(locale string) uintptr {
 		unsafe.Pointer(&localePtr),
 		unsafe.Pointer(&flags),
 	}
-	_, _ = ffi.CallFunction(&h.cifComposeTableNewFromLocale, h.fnComposeTableNewFromLocale, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifComposeTableNewFromLocale, h.fnComposeTableNewFromLocale, unsafe.Pointer(&result), args[:])
 	return result
 }
 
 // composeTableUnref calls xkb_compose_table_unref.
 func (h *Handle) composeTableUnref(table uintptr) {
 	args := [1]unsafe.Pointer{unsafe.Pointer(&table)}
-	_, _ = ffi.CallFunction(&h.cifComposeTableUnref, h.fnComposeTableUnref, nil, args[:])
+	_, _ = native.Call(&h.cifComposeTableUnref, h.fnComposeTableUnref, nil, args[:])
 }
 
 // composeStateNew calls xkb_compose_state_new.
@@ -192,7 +192,7 @@ func (h *Handle) composeStateNew(table uintptr) uintptr {
 		unsafe.Pointer(&table),
 		unsafe.Pointer(&flags),
 	}
-	_, _ = ffi.CallFunction(&h.cifComposeStateNew, h.fnComposeStateNew, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifComposeStateNew, h.fnComposeStateNew, unsafe.Pointer(&result), args[:])
 	return result
 }
 
@@ -203,7 +203,7 @@ func (h *Handle) composeStateFeed(keysym uint32) uint32 {
 		unsafe.Pointer(&h.composeState),
 		unsafe.Pointer(&keysym),
 	}
-	_, _ = ffi.CallFunction(&h.cifComposeStateFeed, h.fnComposeStateFeed, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifComposeStateFeed, h.fnComposeStateFeed, unsafe.Pointer(&result), args[:])
 	return result
 }
 
@@ -211,7 +211,7 @@ func (h *Handle) composeStateFeed(keysym uint32) uint32 {
 func (h *Handle) composeStateGetStatus() uint32 {
 	var result uint32
 	args := [1]unsafe.Pointer{unsafe.Pointer(&h.composeState)}
-	_, _ = ffi.CallFunction(&h.cifComposeStateGetStatus, h.fnComposeStateGetStatus, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifComposeStateGetStatus, h.fnComposeStateGetStatus, unsafe.Pointer(&result), args[:])
 	return result
 }
 
@@ -247,6 +247,6 @@ func (h *Handle) composeStateGetUtf8Into(buf []byte) int32 {
 		unsafe.Pointer(&bufPtr),
 		unsafe.Pointer(&size),
 	}
-	_, _ = ffi.CallFunction(&h.cifComposeStateGetUtf8, h.fnComposeStateGetUtf8, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifComposeStateGetUtf8, h.fnComposeStateGetUtf8, unsafe.Pointer(&result), args[:])
 	return result
 }

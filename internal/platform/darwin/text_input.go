@@ -7,8 +7,8 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // objcSuper is the ABI shape expected by objc_msgSendSuper. The receiver is
@@ -74,7 +74,7 @@ func callGoGPUViewSuperVoid(self ID, selectorName string, text *ID, ranges ...[2
 	}
 
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall, types.VoidTypeDescriptor, argTypes); err != nil {
+	if err := native.Prepare(cif, types.DefaultCall, types.VoidTypeDescriptor, argTypes); err != nil {
 		slog.Error("darwin: failed to prepare NSTextInputClient forwarding call",
 			"selector", selectorName, "error", err)
 		return
@@ -93,7 +93,7 @@ func callGoGPUViewSuperVoid(self ID, selectorName string, text *ID, ranges ...[2
 		}
 		viewTextInputMu.Unlock()
 	}()
-	if _, err := ffi.CallFunction(cif, objcRT.objcMsgSendSuper, nil, argPtrs); err != nil {
+	if _, err := native.Call(cif, objcRT.objcMsgSendSuper, nil, argPtrs); err != nil {
 		slog.Error("darwin: failed to forward NSTextInputClient callback",
 			"selector", selectorName, "error", err)
 	}
@@ -120,7 +120,7 @@ func InterpretKeyEvent(view, event ID) {
 }
 
 // InvalidateInputContext requests AppKit to re-query the native text-input
-// geometry. NSTextView owns firstRectForCharacterRange: because goffi cannot
+// geometry. NSTextView owns firstRectForCharacterRange: because Trogon Native cannot
 // portably expose an NSRect-returning callback; the controller records its
 // logical cursor area in the platform layer and invalidates native geometry at
 // this main-thread boundary.

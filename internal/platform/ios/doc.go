@@ -5,7 +5,7 @@
 // of UIKeyInput text to key and character input.
 //
 // Nothing here calls UIKit, so every file builds and is tested on any host.
-// The calls themselves (the Objective-C runtime through goffi) live in
+// The calls themselves (the Objective-C runtime through Trogon Native) live in
 // internal/platform's *_ios.go files, which read the native objects into
 // the plain values this package works on.
 package ios

@@ -7,8 +7,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // ErrCursorControlUnavailable reports that the CoreGraphics cursor functions
@@ -35,26 +35,26 @@ func initCursorCG() error {
 }
 
 func loadCursorCG() error {
-	lib, err := ffi.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+	lib, err := native.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	if err != nil {
 		return errors.Join(ErrCursorControlUnavailable, err)
 	}
-	if cursorCG.associate, err = ffi.GetSymbol(lib, "CGAssociateMouseAndMouseCursorPosition"); err != nil {
+	if cursorCG.associate, err = native.GetSymbol(lib, "CGAssociateMouseAndMouseCursorPosition"); err != nil {
 		return errors.Join(ErrCursorControlUnavailable, err)
 	}
-	if cursorCG.warp, err = ffi.GetSymbol(lib, "CGWarpMouseCursorPosition"); err != nil {
+	if cursorCG.warp, err = native.GetSymbol(lib, "CGWarpMouseCursorPosition"); err != nil {
 		return errors.Join(ErrCursorControlUnavailable, err)
 	}
 
 	cursorCG.cifAssociate = &types.CallInterface{}
-	err = ffi.PrepareCallInterface(cursorCG.cifAssociate, types.DefaultCall,
+	err = native.Prepare(cursorCG.cifAssociate, types.DefaultCall,
 		types.SInt32TypeDescriptor, []*types.TypeDescriptor{types.UInt32TypeDescriptor})
 	if err != nil {
 		return err
 	}
 	// CGPoint is two doubles, the layout of NSPoint.
 	cursorCG.cifWarp = &types.CallInterface{}
-	return ffi.PrepareCallInterface(cursorCG.cifWarp, types.DefaultCall,
+	return native.Prepare(cursorCG.cifWarp, types.DefaultCall,
 		types.SInt32TypeDescriptor, []*types.TypeDescriptor{nsPointType})
 }
 
@@ -71,7 +71,7 @@ func AssociateMouseAndCursor(associated bool) error {
 	}
 	var result int32
 	args := [1]unsafe.Pointer{unsafe.Pointer(&arg)}
-	if _, err := ffi.CallFunction(cursorCG.cifAssociate, cursorCG.associate,
+	if _, err := native.Call(cursorCG.cifAssociate, cursorCG.associate,
 		unsafe.Pointer(&result), args[:]); err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func WarpCursor(p NSPoint) error {
 	}
 	var result int32
 	args := [1]unsafe.Pointer{unsafe.Pointer(&p)}
-	if _, err := ffi.CallFunction(cursorCG.cifWarp, cursorCG.warp,
+	if _, err := native.Call(cursorCG.cifWarp, cursorCG.warp,
 		unsafe.Pointer(&result), args[:]); err != nil {
 		return err
 	}

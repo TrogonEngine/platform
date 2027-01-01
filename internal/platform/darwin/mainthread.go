@@ -6,7 +6,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // ErrMainThreadDispatch reports that a Cocoa operation could not be queued on
@@ -65,7 +65,7 @@ func initMainThreadTasks() error {
 		}
 
 		invoke := RegisterSelector("gogpuPerform:")
-		imp := ffi.NewCallback(func(self, _, _ uintptr) uintptr {
+		imp := native.NewCallback(func(self, _, _ uintptr) uintptr {
 			if value, ok := mainThreadTasks.tasks.LoadAndDelete(self); ok {
 				value.(func())()
 			}

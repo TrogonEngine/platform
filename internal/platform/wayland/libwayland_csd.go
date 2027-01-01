@@ -8,8 +8,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
 	"golang.org/x/sys/unix"
+	"runtime/native"
 )
 
 // CSD edge indices for the 4 decoration subsurfaces.
@@ -246,19 +246,19 @@ func (h *LibwaylandHandle) DispatchCSDEvents() error {
 	// Dispatch CSD event queue (separate from default xdg queue).
 	h.dispatchCSDQueue()
 
-	// Process pending repaint (deferred from goffi callbacks to avoid nested FFI).
+	// Process pending repaint (deferred from Trogon Native callbacks to avoid nested FFI).
 	if h.csdPendingRepaint {
 		h.csdPendingRepaint = false
 		h.repaintCSDTitleBar()
 	}
 
-	// Process pending cursor shape update (deferred from goffi callbacks).
+	// Process pending cursor shape update (deferred from Trogon Native callbacks).
 	if h.csdPendingCursor {
 		h.csdPendingCursor = false
 		h.UpdateCSDCursor()
 	}
 
-	// Process pending actions (deferred from goffi callbacks to avoid nested FFI).
+	// Process pending actions (deferred from Trogon Native callbacks to avoid nested FFI).
 	if h.csdPendingAction != CSDHitNone {
 		action := h.csdPendingAction
 		serial := h.csdPendingSerial
@@ -280,7 +280,7 @@ func (h *LibwaylandHandle) setupCSDPointer(seatName, seatVersion uint32) error {
 	// callbacks on the default queue.
 	var queue uintptr
 	queueArgs := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-	_, _ = ffi.CallFunction(&h.cifCreateQueue, h.fnCreateQueue, unsafe.Pointer(&queue), queueArgs[:])
+	_, _ = native.Call(&h.cifCreateQueue, h.fnCreateQueue, unsafe.Pointer(&queue), queueArgs[:])
 	if queue == 0 {
 		return fmt.Errorf("wl_display_create_queue returned NULL")
 	}
@@ -299,7 +299,7 @@ func (h *LibwaylandHandle) setupCSDPointer(seatName, seatVersion uint32) error {
 
 	// Assign seat to CSD queue
 	setQueueArgs := [2]unsafe.Pointer{unsafe.Pointer(&seat), unsafe.Pointer(&queue)}
-	_, _ = ffi.CallFunction(&h.cifSetQueue, h.fnProxySetQueue, nil, setQueueArgs[:])
+	_, _ = native.Call(&h.cifSetQueue, h.fnProxySetQueue, nil, setQueueArgs[:])
 
 	// Bind SECOND seat on default queue — for move/resize (must be same queue as xdg_toplevel)
 	seatDefault, err := h.registryBind(seatName, h.seatInterface, version)
@@ -335,7 +335,7 @@ func (h *LibwaylandHandle) setupCSDPointer(seatName, seatVersion uint32) error {
 
 	// Assign pointer to CSD queue
 	ptrQueueArgs := [2]unsafe.Pointer{unsafe.Pointer(&pointer), unsafe.Pointer(&queue)}
-	_, _ = ffi.CallFunction(&h.cifSetQueue, h.fnProxySetQueue, nil, ptrQueueArgs[:])
+	_, _ = native.Call(&h.cifSetQueue, h.fnProxySetQueue, nil, ptrQueueArgs[:])
 
 	// Add pointer listener (9 events). Pass h as data so each callback can
 	// identify which LibwaylandHandle to update — this avoids the single global
@@ -352,7 +352,7 @@ func (h *LibwaylandHandle) setupCSDPointer(seatName, seatVersion uint32) error {
 	return nil
 }
 
-// --- CSD Pointer Callbacks (C-callable via goffi) ---
+// --- CSD Pointer Callbacks (C-callable via Trogon Native) ---
 
 var (
 	csdPointerListener [9]uintptr // 9 wl_pointer events
@@ -361,15 +361,15 @@ var (
 
 func initCSDPointerListeners() {
 	csdListenersOnce.Do(func() {
-		csdPointerListener[0] = ffi.NewCallback(csdPointerEnterCb)        // enter
-		csdPointerListener[1] = ffi.NewCallback(csdPointerLeaveCb)        // leave
-		csdPointerListener[2] = ffi.NewCallback(csdPointerMotionCb)       // motion
-		csdPointerListener[3] = ffi.NewCallback(csdPointerButtonCb)       // button
-		csdPointerListener[4] = ffi.NewCallback(csdPointerAxisCb)         // axis
-		csdPointerListener[5] = ffi.NewCallback(csdPointerFrameCb)        // frame
-		csdPointerListener[6] = ffi.NewCallback(csdPointerAxisSourceCb)   // axis_source
-		csdPointerListener[7] = ffi.NewCallback(csdPointerAxisStopCb)     // axis_stop
-		csdPointerListener[8] = ffi.NewCallback(csdPointerAxisDiscreteCb) // axis_discrete
+		csdPointerListener[0] = native.NewCallback(csdPointerEnterCb)        // enter
+		csdPointerListener[1] = native.NewCallback(csdPointerLeaveCb)        // leave
+		csdPointerListener[2] = native.NewCallback(csdPointerMotionCb)       // motion
+		csdPointerListener[3] = native.NewCallback(csdPointerButtonCb)       // button
+		csdPointerListener[4] = native.NewCallback(csdPointerAxisCb)         // axis
+		csdPointerListener[5] = native.NewCallback(csdPointerFrameCb)        // frame
+		csdPointerListener[6] = native.NewCallback(csdPointerAxisSourceCb)   // axis_source
+		csdPointerListener[7] = native.NewCallback(csdPointerAxisStopCb)     // axis_stop
+		csdPointerListener[8] = native.NewCallback(csdPointerAxisDiscreteCb) // axis_discrete
 	})
 }
 
@@ -430,7 +430,7 @@ func csdPointerButtonCb(data unsafe.Pointer, pointer, serial, time, button, stat
 		return
 	}
 
-	// Don't call marshalVoid from inside goffi callback — nested FFI calls segfault.
+	// Don't call marshalVoid from inside Trogon Native callback — nested FFI calls segfault.
 	// Store pending action; process it in DispatchCSDEvents (outside callback context).
 	h.csdPendingAction = h.csdHitResult
 	h.csdPendingSerial = h.csdSerial
@@ -445,8 +445,8 @@ var (
 
 func initCSDSeatListeners() {
 	csdSeatListOnce.Do(func() {
-		csdSeatListener[0] = ffi.NewCallback(csdSeatCapabilitiesCb) // capabilities
-		csdSeatListener[1] = ffi.NewCallback(csdSeatNameCb)         // name
+		csdSeatListener[0] = native.NewCallback(csdSeatCapabilitiesCb) // capabilities
+		csdSeatListener[1] = native.NewCallback(csdSeatNameCb)         // name
 	})
 }
 
@@ -461,7 +461,7 @@ func csdSeatNameCb(data, seat, name uintptr) {
 	// No-op — we don't need the seat name
 }
 
-// No-op callbacks for unused pointer events (goffi requires fixed args, no variadic).
+// No-op callbacks for unused pointer events (Trogon Native requires fixed args, no variadic).
 func csdPointerAxisCb(data, pointer, time, axis, value uintptr)      {}
 func csdPointerFrameCb(data, pointer uintptr)                        {}
 func csdPointerAxisSourceCb(data, pointer, source uintptr)           {}
@@ -616,7 +616,7 @@ func (h *LibwaylandHandle) ResizeCSD(contentW, contentH int) { //nolint:gocognit
 			h.csdSurfaces[i] = surf
 			if h.csdQueue != 0 {
 				surfQueueArgs := [2]unsafe.Pointer{unsafe.Pointer(&surf), unsafe.Pointer(&h.csdQueue)}
-				_, _ = ffi.CallFunction(&h.cifSetQueue, h.fnProxySetQueue, nil, surfQueueArgs[:])
+				_, _ = native.Call(&h.cifSetQueue, h.fnProxySetQueue, nil, surfQueueArgs[:])
 			}
 			subsrf, err := h.marshalConstructor2Obj(h.subcompositor, 1, h.subsurfaceInterface, surf, h.surface)
 			if err != nil {
@@ -766,7 +766,7 @@ func (h *LibwaylandHandle) marshalConstructor2Obj(proxy uintptr, opcode uint32, 
 		unsafe.Pointer(&argPtr),
 		unsafe.Pointer(&ifaceAddr),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return 0, fmt.Errorf("marshalConstructor2Obj returned NULL (opcode %d)", opcode)
 	}
@@ -791,7 +791,7 @@ func (h *LibwaylandHandle) marshalConstructorFD(proxy uintptr, opcode uint32, if
 		unsafe.Pointer(&argPtr),
 		unsafe.Pointer(&ifaceAddr),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return 0, fmt.Errorf("marshalConstructorFD returned NULL (opcode %d)", opcode)
 	}
@@ -814,14 +814,14 @@ func (h *LibwaylandHandle) marshalConstructorArgs(proxy uintptr, opcode uint32, 
 		unsafe.Pointer(&argPtr),
 		unsafe.Pointer(&ifaceAddr),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), ffiArgs[:])
+	_, _ = native.Call(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), ffiArgs[:])
 	if result == 0 {
 		return 0, fmt.Errorf("marshalConstructorArgs returned NULL (opcode %d)", opcode)
 	}
 	return result, nil
 }
 
-// processCSDAction executes a deferred CSD action outside of goffi callback context.
+// processCSDAction executes a deferred CSD action outside of Trogon Native callback context.
 func (h *LibwaylandHandle) processCSDAction(action CSDHitResult, serial uint32) {
 	slog.Info("CSD action", "action", action, "serial", serial, "seat", h.csdSeat, "toplevel", h.xdgToplevel)
 	switch action {
@@ -877,7 +877,7 @@ func (h *LibwaylandHandle) dispatchCSDQueue() {
 	}
 	var result int32
 	args := [2]unsafe.Pointer{unsafe.Pointer(&h.display), unsafe.Pointer(&h.csdQueue)}
-	_, _ = ffi.CallFunction(&h.cifDispatchQP, h.fnDispatchQueueP, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifDispatchQP, h.fnDispatchQueueP, unsafe.Pointer(&result), args[:])
 }
 
 // getDisplayFD returns the file descriptor for the C display connection.
@@ -888,7 +888,7 @@ func (h *LibwaylandHandle) getDisplayFD() int {
 	}
 	var result int32
 	args := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-	_, _ = ffi.CallFunction(&h.cifRoundtrip, h.fnGetFD, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifRoundtrip, h.fnGetFD, unsafe.Pointer(&result), args[:])
 	// cifRoundtrip has same signature: int(ptr) — reuse it for get_fd
 	return int(result)
 }
@@ -954,7 +954,7 @@ func (h *LibwaylandHandle) destroyCSD() {
 	h.csdSeatDefault = 0
 	if h.csdQueue != 0 && h.fnDestroyQueue != nil {
 		args := [1]unsafe.Pointer{unsafe.Pointer(&h.csdQueue)}
-		_, _ = ffi.CallFunction(&h.cifDestroyQueue, h.fnDestroyQueue, nil, args[:])
+		_, _ = native.Call(&h.cifDestroyQueue, h.fnDestroyQueue, nil, args[:])
 		h.csdQueue = 0
 	}
 

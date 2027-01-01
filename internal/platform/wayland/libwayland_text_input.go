@@ -20,7 +20,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // zwp_text_input_v3 request opcodes.
@@ -106,12 +106,12 @@ func initTextInputInterfaces() {
 			Events:      uintptr(unsafe.Pointer(&textInputInterfaces.textInputEvents[0])),
 		}
 
-		textInputListener[0] = ffi.NewCallback(textInputEnterCb)
-		textInputListener[1] = ffi.NewCallback(textInputLeaveCb)
-		textInputListener[2] = ffi.NewCallback(textInputPreeditCb)
-		textInputListener[3] = ffi.NewCallback(textInputCommitCb)
-		textInputListener[4] = ffi.NewCallback(textInputDeleteCb)
-		textInputListener[5] = ffi.NewCallback(textInputDoneCb)
+		textInputListener[0] = native.NewCallback(textInputEnterCb)
+		textInputListener[1] = native.NewCallback(textInputLeaveCb)
+		textInputListener[2] = native.NewCallback(textInputPreeditCb)
+		textInputListener[3] = native.NewCallback(textInputCommitCb)
+		textInputListener[4] = native.NewCallback(textInputDeleteCb)
+		textInputListener[5] = native.NewCallback(textInputDoneCb)
 	})
 }
 

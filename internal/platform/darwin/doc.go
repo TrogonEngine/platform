@@ -9,12 +9,12 @@
 // called, and it does not lock the main goroutine (init.go).
 //
 // This package provides a pure Go implementation of macOS windowing and
-// Metal surface creation using Objective-C runtime FFI through goffi.
+// Metal surface creation using Objective-C runtime FFI through Trogon Native.
 // No CGO is required.
 //
 // # Architecture
 //
-// The implementation uses goffi to call Objective-C runtime functions:
+// The implementation uses Trogon Native to call Objective-C runtime functions:
 //   - objc_getClass: Get class references (NSApplication, NSWindow, etc.)
 //   - objc_msgSend: Send messages to Objective-C objects
 //   - sel_registerName: Register selector names

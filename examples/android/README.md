@@ -5,7 +5,7 @@ Logcat shows lifecycle changes, controller events and `assets/hello.txt`.
 Press Back to quit. On the desktop the same program opens a window.
 
 ```sh
-ANDROID_HOME=~/Android/Sdk ANDROID_NDK_HOME=~/Android/Sdk/ndk/<version> \
+ANDROID_HOME=~/Android/Sdk TROGON_GO=/path/to/trogon-go/trogon/go \
     examples/android/build-apk.sh ./examples/android trogon.apk
 adb install -r trogon.apk
 adb logcat -s trogon Go

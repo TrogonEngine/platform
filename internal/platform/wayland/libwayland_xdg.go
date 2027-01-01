@@ -13,7 +13,7 @@ package wayland
 // into each application. Since we're zero-CGO, we construct minimal
 // C-compatible wl_interface structs in Go memory.
 //
-// Uses goffi callbacks for xdg_surface.configure (ack_configure) and
+// Uses Trogon Native callbacks for xdg_surface.configure (ack_configure) and
 // xdg_wm_base.ping (pong) events.
 
 import (
@@ -23,7 +23,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
+	"runtime/native"
 )
 
 // cWlMessage matches C struct wl_message on 64-bit Linux (24 bytes).
@@ -207,7 +207,7 @@ var (
 )
 
 // xdgSurfaceConfigureCb handles xdg_surface.configure(data, xdg_surface, serial).
-// Called from C via goffi trampoline during wl_display_dispatch.
+// Called from C via Trogon Native trampoline during wl_display_dispatch.
 // Acks the configure event so the compositor maps the surface.
 func xdgSurfaceConfigureCb(data, xdgSurface, serial uintptr) {
 	xdgHandlesMu.Lock()
@@ -277,9 +277,9 @@ var (
 
 func initXdgListeners() {
 	listenersOnce.Do(func() {
-		xdgSurfaceListener[0] = ffi.NewCallback(xdgSurfaceConfigureCb)
-		xdgWmBaseListener[0] = ffi.NewCallback(xdgWmBasePingCb)
-		toplevelDecorListener[0] = ffi.NewCallback(decorConfigureCb)
+		xdgSurfaceListener[0] = native.NewCallback(xdgSurfaceConfigureCb)
+		xdgWmBaseListener[0] = native.NewCallback(xdgWmBasePingCb)
+		toplevelDecorListener[0] = native.NewCallback(decorConfigureCb)
 	})
 }
 
@@ -410,7 +410,7 @@ func (h *LibwaylandHandle) marshalConstructorObj(proxy uintptr, opcode uint32, i
 		unsafe.Pointer(&argPtr),
 		unsafe.Pointer(&ifaceAddr),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&result), args[:])
 	if result == 0 {
 		return 0, fmt.Errorf("wl_proxy_marshal_array_constructor returned NULL (opcode %d)", opcode)
 	}
@@ -433,7 +433,7 @@ func (h *LibwaylandHandle) marshalVoid(proxy uintptr, opcode uint32, args ...uin
 		unsafe.Pointer(&argPtr),
 		unsafe.Pointer(&nullIface),
 	}
-	_, _ = ffi.CallFunction(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&dummyResult), ffiArgs[:])
+	_, _ = native.Call(&h.cifMarshal, h.fnProxyMarshal, unsafe.Pointer(&dummyResult), ffiArgs[:])
 }
 
 // addListener calls wl_proxy_add_listener(proxy, listener, NULL).
@@ -451,7 +451,7 @@ func (h *LibwaylandHandle) addListenerWithData(proxy, listener, data uintptr) er
 		unsafe.Pointer(&listener),
 		unsafe.Pointer(&data),
 	}
-	_, _ = ffi.CallFunction(&h.cifAddListener, h.fnAddListener, unsafe.Pointer(&result), args[:])
+	_, _ = native.Call(&h.cifAddListener, h.fnAddListener, unsafe.Pointer(&result), args[:])
 	if result < 0 {
 		return fmt.Errorf("wl_proxy_add_listener failed: %d", result)
 	}
@@ -466,13 +466,13 @@ func (h *LibwaylandHandle) roundtrip() error {
 	var result int32
 	if h.appQueue != 0 {
 		args := [2]unsafe.Pointer{unsafe.Pointer(&h.display), unsafe.Pointer(&h.appQueue)}
-		_, _ = ffi.CallFunction(&h.cifRoundtripQueue, h.fnRoundtripQueue, unsafe.Pointer(&result), args[:])
+		_, _ = native.Call(&h.cifRoundtripQueue, h.fnRoundtripQueue, unsafe.Pointer(&result), args[:])
 		if result < 0 {
 			return fmt.Errorf("wl_display_roundtrip_queue failed: %d", result)
 		}
 	} else {
 		args := [1]unsafe.Pointer{unsafe.Pointer(&h.display)}
-		_, _ = ffi.CallFunction(&h.cifRoundtrip, h.fnRoundtrip, unsafe.Pointer(&result), args[:])
+		_, _ = native.Call(&h.cifRoundtrip, h.fnRoundtrip, unsafe.Pointer(&result), args[:])
 		if result < 0 {
 			return fmt.Errorf("wl_display_roundtrip failed: %d", result)
 		}

@@ -10,10 +10,10 @@ import (
 	"unsafe"
 
 	"github.com/gogpu/gpucontext"
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
 	platformdarwin "github.com/trogonengine/platform/internal/platform/darwin"
 	"github.com/trogonengine/platform/internal/platform/eventqueue"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 var macPlatformMainThreadTasks chan func()
@@ -338,11 +338,11 @@ func TestMacIMEAppKitCallbackToPlatformEventsE2E(t *testing.T) {
 	var objcMsgSend unsafe.Pointer
 	runOnMacPlatformMainThread(t, func() {
 		var err error
-		libobjc, err = ffi.LoadLibrary("/usr/lib/libobjc.A.dylib")
+		libobjc, err = native.LoadLibrary("/usr/lib/libobjc.A.dylib")
 		if err != nil {
 			t.Fatalf("LoadLibrary(libobjc): %v", err)
 		}
-		objcMsgSend, err = ffi.GetSymbol(libobjc, "objc_msgSend")
+		objcMsgSend, err = native.GetSymbol(libobjc, "objc_msgSend")
 		if err != nil {
 			t.Fatalf("GetSymbol(objc_msgSend): %v", err)
 		}
@@ -436,7 +436,7 @@ func callMacIMETextRangeSelector(t *testing.T, objcMsgSend unsafe.Pointer, view 
 		argTypes[3+i] = rangeType
 	}
 	cif := &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(cif, types.DefaultCall, types.VoidTypeDescriptor, argTypes); err != nil {
+	if err := native.Prepare(cif, types.DefaultCall, types.VoidTypeDescriptor, argTypes); err != nil {
 		t.Fatalf("PrepareCallInterface(): %v", err)
 	}
 	selector := uintptr(platformdarwin.RegisterSelector(selectorName))
@@ -447,7 +447,7 @@ func callMacIMETextRangeSelector(t *testing.T, objcMsgSend unsafe.Pointer, view 
 	for i := range ranges {
 		values = append(values, unsafe.Pointer(&ranges[i]))
 	}
-	if _, err := ffi.CallFunction(cif, objcMsgSend, nil, values); err != nil {
+	if _, err := native.Call(cif, objcMsgSend, nil, values); err != nil {
 		t.Fatalf("objc_msgSend(%s): %v", selectorName, err)
 	}
 	runtime.KeepAlive(ranges)

@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/trogonengine/goffi/ffi"
-	"github.com/trogonengine/goffi/types"
+	"runtime/native"
+	"runtime/native/types"
 )
 
 // Carbon keyboard-layout translation (UCKeyTranslate): the source SDL,
@@ -89,12 +89,12 @@ func loadKeyboardLayout() error {
 	// TIS*, UCKeyTranslate and LMGetKbdType live in HIToolbox.framework,
 	// carried inside Carbon.framework as a subframework (SDL, Chromium and
 	// GLFW read the same source).
-	layoutFFI.libHIToolbox, err = ffi.LoadLibrary(
+	layoutFFI.libHIToolbox, err = native.LoadLibrary(
 		"/System/Library/Frameworks/Carbon.framework/Frameworks/HIToolbox.framework/HIToolbox")
 	if err != nil {
 		return errors.Join(errHIToolboxNotLoaded, err)
 	}
-	layoutFFI.libCoreFoundation, err = ffi.LoadLibrary(
+	layoutFFI.libCoreFoundation, err = native.LoadLibrary(
 		"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	if err != nil {
 		return err
@@ -120,32 +120,32 @@ func loadKeyboardLayout() error {
 		{layoutFFI.libCoreFoundation, "CFStringGetCString", &layoutFFI.cfStringGetCString},
 	}
 	for _, s := range symbols {
-		if *s.dst, err = ffi.GetSymbol(s.lib, s.name); err != nil {
+		if *s.dst, err = native.GetSymbol(s.lib, s.name); err != nil {
 			return err
 		}
 	}
 
 	// kTISPropertyUnicodeKeyLayoutData is an exported CFStringRef variable:
 	// the symbol's address holds the CFStringRef value.
-	propSym, err := ffi.GetSymbol(layoutFFI.libHIToolbox, "kTISPropertyUnicodeKeyLayoutData")
+	propSym, err := native.GetSymbol(layoutFFI.libHIToolbox, "kTISPropertyUnicodeKeyLayoutData")
 	if err != nil {
 		return err
 	}
 	layoutFFI.unicodeKeyLayoutData = *(*unsafe.Pointer)(propSym)
 
-	idSym, err := ffi.GetSymbol(layoutFFI.libHIToolbox, "kTISPropertyInputSourceID")
+	idSym, err := native.GetSymbol(layoutFFI.libHIToolbox, "kTISPropertyInputSourceID")
 	if err != nil {
 		return err
 	}
 	layoutFFI.inputSourceIDProp = *(*unsafe.Pointer)(idSym)
 
 	layoutFFI.cifCopyCurrent = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifCopyCurrent, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifCopyCurrent, types.DefaultCall,
 		types.PointerTypeDescriptor, nil); err != nil {
 		return err
 	}
 	layoutFFI.cifGetProperty = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifGetProperty, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifGetProperty, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 			types.PointerTypeDescriptor,
@@ -153,33 +153,33 @@ func loadKeyboardLayout() error {
 		return err
 	}
 	layoutFFI.cifGetBytePtr = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifGetBytePtr, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifGetBytePtr, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 		}); err != nil {
 		return err
 	}
 	layoutFFI.cifRelease = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifRelease, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifRelease, types.DefaultCall,
 		types.VoidTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 		}); err != nil {
 		return err
 	}
 	layoutFFI.cifKbdType = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifKbdType, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifKbdType, types.DefaultCall,
 		types.UInt8TypeDescriptor, nil); err != nil {
 		return err
 	}
 	layoutFFI.cifKbLayoutType = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifKbLayoutType, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifKbLayoutType, types.DefaultCall,
 		types.UInt32TypeDescriptor, []*types.TypeDescriptor{
 			types.SInt16TypeDescriptor,
 		}); err != nil {
 		return err
 	}
 	layoutFFI.cifCFStringCreate = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifCFStringCreate, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifCFStringCreate, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 			types.PointerTypeDescriptor,
@@ -188,14 +188,14 @@ func loadKeyboardLayout() error {
 		return err
 	}
 	layoutFFI.cifTISCopyForLang = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifTISCopyForLang, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifTISCopyForLang, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 		}); err != nil {
 		return err
 	}
 	layoutFFI.cifTISCreateList = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifTISCreateList, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifTISCreateList, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 			types.UInt8TypeDescriptor,
@@ -203,14 +203,14 @@ func loadKeyboardLayout() error {
 		return err
 	}
 	layoutFFI.cifCFArrayCount = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifCFArrayCount, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifCFArrayCount, types.DefaultCall,
 		types.SInt64TypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 		}); err != nil {
 		return err
 	}
 	layoutFFI.cifCFArrayValueAt = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifCFArrayValueAt, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifCFArrayValueAt, types.DefaultCall,
 		types.PointerTypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 			types.SInt64TypeDescriptor,
@@ -218,7 +218,7 @@ func loadKeyboardLayout() error {
 		return err
 	}
 	layoutFFI.cifCFStringGetCString = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifCFStringGetCString, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifCFStringGetCString, types.DefaultCall,
 		types.UInt8TypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor,
 			types.PointerTypeDescriptor,
@@ -228,7 +228,7 @@ func loadKeyboardLayout() error {
 		return err
 	}
 	layoutFFI.cifKeyTranslate = &types.CallInterface{}
-	if err := ffi.PrepareCallInterface(layoutFFI.cifKeyTranslate, types.DefaultCall,
+	if err := native.Prepare(layoutFFI.cifKeyTranslate, types.DefaultCall,
 		types.SInt32TypeDescriptor, []*types.TypeDescriptor{
 			types.PointerTypeDescriptor, // keyboardLayout
 			types.UInt16TypeDescriptor,  // virtualKeyCode
@@ -286,13 +286,13 @@ func CorrectISOKeyCode(keyCode uint16, layoutType uint32) uint16 {
 // 1 ISO, 2 JIS. A layout without the API answers ANSI (no correction).
 func keyboardLayoutType() uint32 {
 	var kbdType uint8
-	if _, err := ffi.CallFunction(layoutFFI.cifKbdType, layoutFFI.lmGetKbdType,
+	if _, err := native.Call(layoutFFI.cifKbdType, layoutFFI.lmGetKbdType,
 		unsafe.Pointer(&kbdType), nil); err != nil {
 		return 0
 	}
 	script := int16(kbdType)
 	var layoutType uint32
-	if _, err := ffi.CallFunction(layoutFFI.cifKbLayoutType, layoutFFI.kbGetLayoutType,
+	if _, err := native.Call(layoutFFI.cifKbLayoutType, layoutFFI.kbGetLayoutType,
 		unsafe.Pointer(&layoutType), []unsafe.Pointer{unsafe.Pointer(&script)}); err != nil {
 		return 0
 	}
@@ -305,7 +305,7 @@ func releaseCF(ref unsafe.Pointer) {
 		return
 	}
 	var discard uintptr
-	_, _ = ffi.CallFunction(layoutFFI.cifRelease, layoutFFI.cfRelease,
+	_, _ = native.Call(layoutFFI.cifRelease, layoutFFI.cfRelease,
 		unsafe.Pointer(&discard), []unsafe.Pointer{unsafe.Pointer(&ref)})
 }
 
@@ -324,7 +324,7 @@ func cfStringToGo(ref unsafe.Pointer) string {
 		unsafe.Pointer(&size),
 		unsafe.Pointer(&encoding),
 	}
-	if _, err := ffi.CallFunction(layoutFFI.cifCFStringGetCString, layoutFFI.cfStringGetCString,
+	if _, err := native.Call(layoutFFI.cifCFStringGetCString, layoutFFI.cfStringGetCString,
 		unsafe.Pointer(&ok), args[:]); err != nil || ok == 0 {
 		return ""
 	}
@@ -343,13 +343,13 @@ func findInputSource(ids ...string) (source, owner unsafe.Pointer, ok bool) {
 	includeAll := uint8(1)
 	var sources unsafe.Pointer
 	listArgs := [2]unsafe.Pointer{unsafe.Pointer(&props), unsafe.Pointer(&includeAll)}
-	if _, err := ffi.CallFunction(layoutFFI.cifTISCreateList, layoutFFI.tisCreateInputSourceList,
+	if _, err := native.Call(layoutFFI.cifTISCreateList, layoutFFI.tisCreateInputSourceList,
 		unsafe.Pointer(&sources), listArgs[:]); err != nil || sources == nil {
 		return nil, nil, false
 	}
 	var count int64
 	countArgs := [1]unsafe.Pointer{unsafe.Pointer(&sources)}
-	if _, err := ffi.CallFunction(layoutFFI.cifCFArrayCount, layoutFFI.cfArrayGetCount,
+	if _, err := native.Call(layoutFFI.cifCFArrayCount, layoutFFI.cfArrayGetCount,
 		unsafe.Pointer(&count), countArgs[:]); err != nil || count <= 0 {
 		releaseCF(sources)
 		return nil, nil, false
@@ -359,13 +359,13 @@ func findInputSource(ids ...string) (source, owner unsafe.Pointer, ok bool) {
 		var src unsafe.Pointer
 		idx := i
 		valueArgs := [2]unsafe.Pointer{unsafe.Pointer(&sources), unsafe.Pointer(&idx)}
-		if _, err := ffi.CallFunction(layoutFFI.cifCFArrayValueAt, layoutFFI.cfArrayGetValueAtIndex,
+		if _, err := native.Call(layoutFFI.cifCFArrayValueAt, layoutFFI.cfArrayGetValueAtIndex,
 			unsafe.Pointer(&src), valueArgs[:]); err != nil || src == nil {
 			continue
 		}
 		var idRef unsafe.Pointer
 		propArgs := [2]unsafe.Pointer{unsafe.Pointer(&src), unsafe.Pointer(&propKey)}
-		if _, err := ffi.CallFunction(layoutFFI.cifGetProperty, layoutFFI.tisGetInputSourceProperty,
+		if _, err := native.Call(layoutFFI.cifGetProperty, layoutFFI.tisGetInputSourceProperty,
 			unsafe.Pointer(&idRef), propArgs[:]); err != nil || idRef == nil {
 			continue
 		}
@@ -387,13 +387,13 @@ func layoutTextFromSource(inputSource unsafe.Pointer, keyCode uint16, flags NSEv
 	prop := layoutFFI.unicodeKeyLayoutData
 	var layoutData unsafe.Pointer
 	getArgs := [2]unsafe.Pointer{unsafe.Pointer(&inputSource), unsafe.Pointer(&prop)}
-	if _, err := ffi.CallFunction(layoutFFI.cifGetProperty, layoutFFI.tisGetInputSourceProperty,
+	if _, err := native.Call(layoutFFI.cifGetProperty, layoutFFI.tisGetInputSourceProperty,
 		unsafe.Pointer(&layoutData), getArgs[:]); err != nil || layoutData == nil {
 		return "", false, false
 	}
 	var layoutPtr unsafe.Pointer
 	byteArgs := [1]unsafe.Pointer{unsafe.Pointer(&layoutData)}
-	if _, err := ffi.CallFunction(layoutFFI.cifGetBytePtr, layoutFFI.cfDataGetBytePtr,
+	if _, err := native.Call(layoutFFI.cifGetBytePtr, layoutFFI.cfDataGetBytePtr,
 		unsafe.Pointer(&layoutPtr), byteArgs[:]); err != nil || layoutPtr == nil {
 		return "", false, false
 	}
@@ -401,7 +401,7 @@ func layoutTextFromSource(inputSource unsafe.Pointer, keyCode uint16, flags NSEv
 		return "", false, true
 	}
 	var kbdType uint8
-	if _, err := ffi.CallFunction(layoutFFI.cifKbdType, layoutFFI.lmGetKbdType,
+	if _, err := native.Call(layoutFFI.cifKbdType, layoutFFI.lmGetKbdType,
 		unsafe.Pointer(&kbdType), nil); err != nil {
 		return "", false, false
 	}
@@ -442,7 +442,7 @@ func layoutTextFromSource(inputSource unsafe.Pointer, keyCode uint16, flags NSEv
 		unsafe.Pointer(&actualLengthPtr),
 		unsafe.Pointer(&unicodePtr),
 	}
-	if _, err := ffi.CallFunction(layoutFFI.cifKeyTranslate, layoutFFI.ucKeyTranslate,
+	if _, err := native.Call(layoutFFI.cifKeyTranslate, layoutFFI.ucKeyTranslate,
 		unsafe.Pointer(&status), args[:]); err != nil || status != 0 {
 		return "", false, true
 	}
@@ -456,7 +456,7 @@ func layoutTextFromSource(inputSource unsafe.Pointer, keyCode uint16, flags NSEv
 		deadKeyState = 0
 		actualLength = 0
 		options = ucKeyTranslateNoDeadKeysMask
-		if _, err := ffi.CallFunction(layoutFFI.cifKeyTranslate, layoutFFI.ucKeyTranslate,
+		if _, err := native.Call(layoutFFI.cifKeyTranslate, layoutFFI.ucKeyTranslate,
 			unsafe.Pointer(&status), args[:]); err != nil || status != 0 ||
 			actualLength > layoutTextMaxUTF16 {
 			return "", true, true
@@ -480,7 +480,7 @@ func LayoutTextForKey(keyCode uint16, flags NSEventModifierFlags) string {
 		return ""
 	}
 	var inputSource unsafe.Pointer
-	if _, err := ffi.CallFunction(layoutFFI.cifCopyCurrent, layoutFFI.tisCopyCurrent,
+	if _, err := native.Call(layoutFFI.cifCopyCurrent, layoutFFI.tisCopyCurrent,
 		unsafe.Pointer(&inputSource), nil); err != nil || inputSource == nil {
 		return ""
 	}
@@ -540,7 +540,7 @@ func LayoutTextForLanguage(language string, keyCode uint16, flags NSEventModifie
 		unsafe.Pointer(&cstrPtr),
 		unsafe.Pointer(&encoding),
 	}
-	if _, err := ffi.CallFunction(layoutFFI.cifCFStringCreate, layoutFFI.cfStringCreateWithCString,
+	if _, err := native.Call(layoutFFI.cifCFStringCreate, layoutFFI.cfStringCreateWithCString,
 		unsafe.Pointer(&cfLang), createArgs[:]); err != nil || cfLang == nil {
 		return "", false, false
 	}
@@ -548,7 +548,7 @@ func LayoutTextForLanguage(language string, keyCode uint16, flags NSEventModifie
 	defer releaseCF(cfLang)
 	var inputSource unsafe.Pointer
 	srcArgs := [1]unsafe.Pointer{unsafe.Pointer(&cfLang)}
-	if _, err := ffi.CallFunction(layoutFFI.cifTISCopyForLang, layoutFFI.tisCopyForLanguage,
+	if _, err := native.Call(layoutFFI.cifTISCopyForLang, layoutFFI.tisCopyForLanguage,
 		unsafe.Pointer(&inputSource), srcArgs[:]); err != nil || inputSource == nil {
 		return "", false, false
 	}
